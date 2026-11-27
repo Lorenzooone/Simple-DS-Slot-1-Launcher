@@ -46,6 +46,25 @@ static bool is_device_3ds() {
 	return is_3ds;
 }
 
+void command_handler(uint32_t command) {
+	uintptr_t ptr = 0;
+	switch(command) {
+		case 0:
+			while(fifoCheckValue32(FIFO_USER_03))
+				ptr = fifoGetValue32(FIFO_USER_03);
+
+			cardReadHeader((uint8_t*)ptr);
+			fifoSendValue32(FIFO_USER_02, 0);
+			break;
+		case 1:
+			REG_ROMCTRL = CARD_nRESET;
+			fifoSendValue32(FIFO_USER_02, 1);
+			break;
+		default:
+			break;
+	}
+}
+
 int main(void) {
 
 	// read User Settings from firmware
@@ -76,6 +95,8 @@ int main(void) {
 	fifoSendValue32(FIFO_USER_01, devunit_value | (is_3ds << (sizeof(devunit_value) * 8)));
 	
 	while (1) {
+		while(fifoCheckValue32(FIFO_USER_02))
+			command_handler(fifoGetValue32(FIFO_USER_02));
 		swiWaitForVBlank();
 	}
 }

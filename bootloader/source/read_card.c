@@ -168,6 +168,12 @@ static void wait_vblanks(int num_vblanks) {
 	for (int i = 0; i < num_vblanks; i++) { while (REG_VCOUNT!=191); while (REG_VCOUNT==191); }
 }
 
+static void slot_reset_off_arm9_dsi() {
+	while(arm9_stateFlag != ARM9_READY);
+	arm9_stateFlag = ARM9_RESET_SLOT_OFF;
+	while(arm9_stateFlag != ARM9_READY);
+}
+
 static void slot_reset_dsi() {
 	// Reset card slot
 	disableSlot1();
@@ -176,6 +182,9 @@ static void slot_reset_dsi() {
 	while(REG_ROMCTRL & CARD_BUSY);
 	wait_vblanks(2);
 	REG_ROMCTRL = CARD_nRESET;
+	// For some reason, this breaks some flashcarts...
+	// Have it in case some flashcart needs it in the future.
+	//slot_reset_off_arm9_dsi();
 	wait_vblanks(15);
 	// Wait for card to stabilize...
 }

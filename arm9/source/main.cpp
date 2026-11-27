@@ -98,7 +98,7 @@ struct all_options_data_t {
 	int cursor_index;
 };
 
-struct {
+struct alignas(32) {
 sNDSHeader header;
 char padding[0x200 - sizeof(sNDSHeader)];
 } ndsHeader;
@@ -352,6 +352,31 @@ FILE *fopen_mkdir(const char *path, const char *mode) {
     return fopen(path,mode);
 }
 
+static void _cart_reset_stop_arm7(int num_waits) {
+	// Ensure nothing is queued...
+	while(fifoCheckValue32(FIFO_USER_02))
+		fifoGetValue32(FIFO_USER_02);
+
+	bool owner = sysGetCardOwner();
+	if(owner != BUS_OWNER_ARM7)
+		sysSetCardOwner(BUS_OWNER_ARM7);
+
+	// Enqueue a slot reset off
+	fifoSendValue32(FIFO_USER_02, 1);
+
+	// Eat a bit of the waits...
+	for(int i = 0; i < num_waits; i++)
+		swiWaitForVBlank();
+
+	// Check for an answer
+	while(!fifoCheckValue32(FIFO_USER_02));
+	while(fifoCheckValue32(FIFO_USER_02))
+		fifoGetValue32(FIFO_USER_02);
+
+	if(owner != sysGetCardOwner())
+		sysSetCardOwner(owner);
+}
+
 static void _cart_reset(int frames) {
 	if(isDSiMode()) {
 		disableSlot1();
@@ -363,7 +388,12 @@ static void _cart_reset(int frames) {
 		for(int i = 0; i < 2; i++)
 			swiWaitForVBlank();
 		REG_ROMCTRL = CARD_nRESET;
-		for(int i = 0; i < 15; i++)
+		int num_waits_arm7_reset = 0;
+		// For some reason, this breaks some flashcarts...
+		// Have it in case some flashcart needs it in the future.
+		//num_waits_arm7_reset = 2;
+		//_cart_reset_stop_arm7(num_waits_arm7_reset);
+		for(int i = 0; i < (15 - num_waits_arm7_reset); i++)
 			swiWaitForVBlank();
 	}
 }
@@ -413,16 +443,47 @@ static void setup_defaults(struct launch_engine_data_t* launch_engine_data, bool
 	set_default_val(&launch_engine_data->soundFreq, DEFAULT_SOUNDFREQ_DS, DEFAULT_SOUNDFREQ_DSI);
 }
 
+static void do_card_read_header(uintptr_t nds_header_ptr, size_t size_of_buffer, bool do_on_arm7) {
+	if(!do_on_arm7) {
+		// Set the owner to ARM9 for reading
+		if(sysGetCardOwner() != BUS_OWNER_ARM9)
+			sysSetCardOwner(BUS_OWNER_ARM9);
+		cardReadHeader((uint8_t*)nds_header_ptr);
+		return;
+	}
+
+	// Set the owner to ARM7 for reading
+	if(sysGetCardOwner() != BUS_OWNER_ARM7)
+		sysSetCardOwner(BUS_OWNER_ARM7);
+
+	// Ensure nothing is queued...
+	while(fifoCheckValue32(FIFO_USER_02))
+		fifoGetValue32(FIFO_USER_02);
+
+	// Send the address
+	fifoSendValue32(FIFO_USER_03, nds_header_ptr);
+	// Send the header read command
+	fifoSendValue32(FIFO_USER_02, 0);
+
+	// Check for an answer
+	while(!fifoCheckValue32(FIFO_USER_02));
+	while(fifoCheckValue32(FIFO_USER_02))
+		fifoGetValue32(FIFO_USER_02);
+
+	// Ensure the data is properly accessible
+	DC_InvalidateRange((uint8_t*)nds_header_ptr, size_of_buffer);
+}
+
 static bool is_read_header_right() {
 	return ndsHeader.header.headerCRC16 == swiCRC16(0xFFFF, (void*)&ndsHeader, 0x15E);
 }
 
 static void cartridge_read_header_data_total() {
-	cardReadHeader((uint8*)&ndsHeader);
+	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false);
 	if(is_read_header_right())
 		return;
 	cart_reset();
-	cardReadHeader((uint8*)&ndsHeader);
+	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false);
 }
 
 bool is_card_ready(bool do_read) {

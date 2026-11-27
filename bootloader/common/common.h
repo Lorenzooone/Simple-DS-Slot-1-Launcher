@@ -56,6 +56,7 @@
 #define ARM9_SETMBK 7
 #define ARM9_SETMBK_START 8
 #define ARM9_PRINT_MEM 9
+#define ARM9_RESET_SLOT_OFF 10
 //};
 
 extern tNDSHeader* ndsHeader;

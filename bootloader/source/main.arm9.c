@@ -379,6 +379,12 @@ void __attribute__((target("arm"))) arm9_main (void) {
 			//arm9_errorOutput (arm9_errorCode, arm9_errorClearBG);
 			arm9_stateFlag = ARM9_READY;
 		}
+		if (arm9_stateFlag == ARM9_RESET_SLOT_OFF) {
+			sysSetCardOwner(BUS_OWNER_ARM9);
+			REG_ROMCTRL = CARD_nRESET;
+			sysSetCardOwner(BUS_OWNER_ARM7);
+			arm9_stateFlag = ARM9_READY;
+		}
 		if (arm9_stateFlag == ARM9_SETMBK) {
 			if(arm9_dsimode && dsiModeConfirmed && arm9_isSdk5 && ndsHeader->unitCode > 0)
 				initMBKARM9_dsiMode();
