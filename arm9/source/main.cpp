@@ -391,8 +391,8 @@ static void _cart_reset(int frames) {
 		int num_waits_arm7_reset = 0;
 		// For some reason, this breaks some flashcarts...
 		// Have it in case some flashcart needs it in the future.
-		//num_waits_arm7_reset = 2;
-		//_cart_reset_stop_arm7(num_waits_arm7_reset);
+		num_waits_arm7_reset = 2;
+		_cart_reset_stop_arm7(num_waits_arm7_reset);
 		for(int i = 0; i < (15 - num_waits_arm7_reset); i++)
 			swiWaitForVBlank();
 	}

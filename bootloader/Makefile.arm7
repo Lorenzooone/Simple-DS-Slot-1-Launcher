@@ -21,6 +21,8 @@ LIBDIRS		:= $(BLOCKSDS)/libs/libnds \
 		   $(BLOCKSDS)/libs/dswifi \
 		   $(BLOCKSDS)/libs/maxmod
 
+GFXDIRS		:= graphics
+
 # Build artifacts
 # -----------------
 
@@ -58,15 +60,23 @@ endif
 SOURCEDIRS	:= source common ../common/source/
 INCLUDEDIRS	:= source common ../common/include $(BUILDDIR)
 BINDIRS		:= ../data
+ARM9BINDIRS	:= arm9_data
 
 # Source files
 # ------------
 
 ifneq ($(BINDIRS),)
     SOURCES_BIN	:= $(shell find -L $(BINDIRS) -name "*.bin")
+    SOURCES_ARM9_BIN	:= $(shell find -L $(ARM9BINDIRS) -name "*.bin")
     INCLUDEDIRS	+= $(addprefix $(BUILDDIR)/,$(BINDIRS))
 endif
+ifneq ($(GFXDIRS),)
+    SOURCES_PNG	:= $(shell find -L $(GFXDIRS) -name "*.png")
+    INCLUDEDIRS	+= $(addprefix $(BUILDDIR)/,$(GFXDIRS))
+endif
 SOURCES_BIN := $(filter-out $(OUTPUT), $(SOURCES_BIN))
+SOURCES_ARM9_BIN := $(filter-out $(OUTPUT), $(SOURCES_ARM9_BIN))
+SOURCES_PNG := $(filter-out $(OUTPUT), $(SOURCES_PNG))
 
 SOURCES_S	:= $(shell find -L $(SOURCEDIRS) -name "*.s")
 SOURCES_C	:= $(shell find -L $(SOURCEDIRS) -name "*.c")
@@ -111,9 +121,13 @@ LDFLAGS		:= $(ARCH) $(LIBDIRSFLAGS) -Wl,--nmagic -Wl,-Map,$(MAP) $(DEFINES) \
 # Intermediate build files
 # ------------------------
 
-OBJS_ASSETS	:= $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_BIN)))
+OBJS_ASSETS	:= $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_BIN))) \
+               $(addsuffix .arm9.o,$(addprefix $(BUILDDIR)/,$(SOURCES_ARM9_BIN))) \
+               $(addsuffix .arm9.o,$(addprefix $(BUILDDIR)/,$(SOURCES_PNG)))
 
-HEADERS_ASSETS	:= $(patsubst %.bin,%_bin.h,$(addprefix $(BUILDDIR)/,$(SOURCES_BIN)))
+HEADERS_ASSETS	:= $(patsubst %.bin,%_bin.h,$(addprefix $(BUILDDIR)/,$(SOURCES_BIN))) \
+                   $(patsubst %.bin,%_bin.h,$(addprefix $(BUILDDIR)/,$(SOURCES_ARM9_BIN))) \
+                   $(patsubst %.png,%_png.h,$(addprefix $(BUILDDIR)/,$(SOURCES_PNG)))
 
 OBJS_SOURCES	:= $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_S))) \
 		   $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_C))) \
@@ -188,6 +202,32 @@ $(BUILDDIR)/%.bin.o $(BUILDDIR)/%_bin.h : $(BUILDDIR)/%.bin
 	@$(MKDIR) -p $(@D)
 	$(V)$(BLOCKSDS)/tools/bin2c/bin2c $< $(@D)
 	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(BUILDDIR)/$*.bin.o $(BUILDDIR)/$*_bin.c
+
+$(BUILDDIR)/%.bin.arm9.o $(BUILDDIR)/%_bin.h : %.bin
+	@echo "  BIN2C.7 $<"
+	@$(MKDIR) -p $(@D)
+	$(V)$(BLOCKSDS)/tools/bin2c/bin2c $< $(@D)
+	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(BUILDDIR)/$*.bin.arm9.o $(BUILDDIR)/$*_bin.c
+
+$(BUILDDIR)/%.bin.arm9.o $(BUILDDIR)/%_bin.h : $(BUILDDIR)/%.bin
+	@echo "  BIN2C.7 $<"
+	@$(MKDIR) -p $(@D)
+	$(V)$(BLOCKSDS)/tools/bin2c/bin2c $< $(@D)
+	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(BUILDDIR)/$*.bin.arm9.o $(BUILDDIR)/$*_bin.c
+
+$(BUILDDIR)/%.png.arm9.o $(BUILDDIR)/%_png.h : %.png
+	@echo "  GRIT.7 $<"
+	@$(MKDIR) -p $(@D)
+	$(V)$(BLOCKSDS)/tools/grit/grit $< -ftc -W1 -o$(BUILDDIR)/$*_png
+	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(BUILDDIR)/$*.png.arm9.o $(BUILDDIR)/$*_png.c
+	$(V)touch $(BUILDDIR)/$*.png.arm9.o $(BUILDDIR)/$*_png.h
+
+$(BUILDDIR)/%.png.arm9.o $(BUILDDIR)/%_png.h : $(BUILDDIR)/%.png
+	@echo "  GRIT.7 $<"
+	@$(MKDIR) -p $(@D)
+	$(V)$(BLOCKSDS)/tools/grit/grit $< -ftc -W1 -o$(BUILDDIR)/$*_png
+	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(BUILDDIR)/$*.png.arm9.o $(BUILDDIR)/$*_png.c
+	$(V)touch $(BUILDDIR)/$*.png.arm9.o $(BUILDDIR)/$*_png.h
 
 # All assets must be built before the source code
 # -----------------------------------------------

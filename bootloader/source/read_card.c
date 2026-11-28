@@ -25,6 +25,7 @@
 #include "tonccpy.h"
 #include "encryption.h"
 #include "common.h"
+#include "ndsicon.h"
 
 #include "bootloader_defs.h"
 
@@ -34,6 +35,12 @@ typedef union
 	u32 key;
 } GameCode;
 
+//#define DO_LOGO_CRC_CHECK // Doesn't work for the flashcarts that I want
+//#define DO_SECAREA_CRC_CHECK // Doesn't work for the flashcarts that I want
+//#define DO_SECAREA_ZEROED_CHECK // Doesn't work for the flashcarts that I want
+// Works to detect unrecoverable state in some flashcarts, even if
+// it is somewhat heavy of a check...
+#define DO_FULL_ICON_CHECK
 #define TWL_BLOWFISH_TABLE_SIZE 0x3000
 #define SINGLE_ROM_REGION_SIZE 0x80000
 
@@ -44,7 +51,6 @@ static u32 portFlags = 0;
 static u32 headerData[0x1000/sizeof(u32)] = {0};
 static u32 secureArea[CARD_SECURE_AREA_SIZE/sizeof(u32)];
 static u32 secureAreaTWL[CARD_SECURE_AREA_SIZE/sizeof(u32)];
-static u32 commsArea[0x200/sizeof(u32)];
 
 static const u8 cardSeedBytes[] = {0xE8, 0x4D, 0x5A, 0xB1, 0x17, 0x8F, 0x99, 0xD5};
 
@@ -184,7 +190,7 @@ static void slot_reset_dsi() {
 	REG_ROMCTRL = CARD_nRESET;
 	// For some reason, this breaks some flashcarts...
 	// Have it in case some flashcart needs it in the future.
-	//slot_reset_off_arm9_dsi();
+	slot_reset_off_arm9_dsi();
 	wait_vblanks(15);
 	// Wait for card to stabilize...
 }
@@ -222,6 +228,8 @@ void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType) {
 			CARD_ACTIVATE | CARD_nRESET | CARD_CLK_SLOW | CARD_BLK_SIZE(1) | CARD_DELAY1(0x1FFF) | CARD_DELAY2(0x3F),
 			NULL, 0x200/sizeof(u32));
 	}
+	// Technically here is where one could check for DSPico by looking for a
+	// ChipID that changes.
 	// Dummy command sent after card reset
 	//cardParamCommand (CARD_CMD_DUMMY, 0, CARD_ACTIVATE | CARD_nRESET | CARD_CLK_SLOW | CARD_BLK_SIZE(1) | CARD_DELAY1(0x1FFF) | CARD_DELAY2(0x3F), NULL, 0);
 
@@ -453,6 +461,8 @@ void switchToRegularBlowfish(sNDSHeaderExt* ndsHeader) {
 */
 
 static bool isCartridgeEmulated(sNDSHeaderExt* ndsHeader) {
+	u32 commsArea[0x200/sizeof(u32)];
+
 	cardParamCommand (CARD_CMD_HEADER_READ, 0x3E00,
 	CARD_DELAY1(0x1FFF) | CARD_DELAY2(0x3F) | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
 	commsArea, 0x200/sizeof(u32)); // Normally this would just have CARD_DELAY1 as 0x5FE. But that can cause instability when reading regular cartridges...
@@ -488,6 +498,106 @@ void doChipIDRead(u32* chipID, bool* chip_read) {
 	normalChip = ((*chipID) & 0x80000000) != 0;		// ROM chip ID MSB
 	while (REG_ROMCTRL & CARD_BUSY);
 	*chip_read = true;
+}
+
+static void memcpy_from_buffer_iter_unaligned(uint8_t* dst, uint8_t* src, size_t size, size_t i, size_t single_iter_size, size_t src_offset) {
+	size_t src_start = i * single_iter_size;
+	size_t src_end = (i + 1) * single_iter_size;
+
+	size_t copy_start = src_offset;
+	size_t copy_end = src_offset + size;
+
+	size_t src_copy_start = 0;
+	if(src_start < copy_start)
+		src_copy_start = copy_start;
+
+	size_t dst_copy_start = 0;
+	if(i > 0)
+		dst_copy_start = (i * single_iter_size) - copy_start;
+
+	size_t raw_copy_size = src_end - copy_start;
+	if(raw_copy_size > single_iter_size)
+		raw_copy_size = single_iter_size;
+	if(src_end > copy_end)
+		raw_copy_size = copy_end - src_start;
+
+	memcpy(dst + dst_copy_start, src + src_copy_start, raw_copy_size);
+}
+
+bool is_icon_crc_fine(StructNDSIcon* icon, size_t icon_read_size, uint16_t min_version, size_t icon_min_size, uint16_t crc_to_check) {
+	if((icon->version >= min_version) && (icon_read_size >= icon_min_size)) {
+		size_t crc16 = swiCRC16(0xFFFF, ((uint8_t*)icon) + ICON_CRC_START, icon_min_size - ICON_CRC_START);
+		if(crc_to_check != crc16)
+			return false;
+	}
+	return true;
+}
+
+int doBannerRead(sNDSHeaderExt* ndsHeader, bool emulate_dsi, bool strict_error_checking) {
+	uint32_t dummy[0x200 / sizeof(uint32_t)];
+	#ifdef DO_FULL_ICON_CHECK
+	StructNDSIcon icon;
+	#endif
+
+	// Read the end of ROM... DS does it before reading the icon...
+	if(!emulate_dsi)
+		cardParamCommand (CARD_CMD_DATA_READ, ndsHeader->romSize & (~0x1FF),
+			portFlags | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
+			dummy, 0x200 / sizeof(uint32_t));
+
+	size_t icon_size = MIN_ICON_SIZE;
+	// DSi BIOS seems to always read 0x2400 bytes,
+	// even when 0x840 is specified...?
+	// Probably due to the version field...
+	// For now, respect the wishes of the header...
+	// Should this be under emulate_dsi...?
+	if(ROMsupportsDsiMode(ndsHeader))
+		icon_size = ((ndsHeader->icon_size + 0x1FF) >> 9) << 9;
+
+	if(icon_size > sizeof(StructNDSIcon))
+		icon_size = sizeof(StructNDSIcon);
+
+	if(icon_size < MIN_ICON_SIZE)
+		icon_size = MIN_ICON_SIZE;
+
+	if(ndsHeader->bannerOffset == 0)
+		icon_size = 0;
+
+	size_t num_iters = icon_size / 0x200;
+	if((ndsHeader->bannerOffset & 0x1FF) != 0)
+		num_iters += 1;
+
+	for(int i = 0; i < num_iters; i++) {
+		cardParamCommand(CARD_CMD_DATA_READ, (ndsHeader->bannerOffset & (~0x1FF)) + (i * 0x200),
+			portFlags | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
+			dummy, 0x200 / sizeof(uint32_t));
+
+		#ifdef DO_FULL_ICON_CHECK
+		memcpy_from_buffer_iter_unaligned((uint8_t*)&icon, (uint8_t*)dummy, icon_size, i, 0x200, ndsHeader->bannerOffset & 0x1FF);
+		// Maybe icon_size and num_iters should be updated here...
+		#endif
+	}
+
+	#ifdef DO_FULL_ICON_CHECK
+	if(icon_size > 0) {
+		if(strict_error_checking && (!is_icon_crc_fine(&icon, icon_size, ICON_MIN_SIZE_CRC1, ICON_MIN_SIZE_CRC1, icon.crc1)))
+			return ERR_ICON_CRC;
+		if(strict_error_checking && (!is_icon_crc_fine(&icon, icon_size, ICON_MIN_SIZE_CRC2, ICON_MIN_SIZE_CRC2, icon.crc2)))
+			return ERR_ICON_CRC;
+		if(strict_error_checking && (!is_icon_crc_fine(&icon, icon_size, ICON_MIN_SIZE_CRC3, ICON_MIN_SIZE_CRC3, icon.crc3)))
+			return ERR_ICON_CRC;
+		if(strict_error_checking && (!is_icon_crc_fine(&icon, icon_size, ICON_MIN_SIZE_CRC4, ICON_MIN_SIZE_CRC4, icon.crc4)))
+			return ERR_ICON_CRC;
+	}
+	#endif
+
+	// Read the end of ROM... DSi does it after reading the icon...
+	if(emulate_dsi)
+		cardParamCommand (CARD_CMD_DATA_READ, ndsHeader->romSize & (~0x1FF),
+			portFlags | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
+			dummy, 0x200 / sizeof(uint32_t));
+
+	return ERR_NONE;
 }
 
 void fullHeaderRead(sNDSHeaderExt* ndsHeader, u32* chipID, bool* chip_read, bool emulate_dsi) {
@@ -537,9 +647,21 @@ void fullHeaderRead(sNDSHeaderExt* ndsHeader, u32* chipID, bool* chip_read, bool
 	}
 }
 
-static void finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emulate_dsi, bool do_banner_read, int* cartridgeType) {
+static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emulate_dsi, bool strict_error_checking, bool do_banner_read, int* cartridgeType) {
+	// Firmware doesn't really check this...
+	// Could help detect problem flashcarts that need to be reset...?
+	// Seems to not block the problem flashcarts actually, so...
+	#ifdef DO_SECAREA_CRC_CHECK
+	if(strict_error_checking && (ndsHeader->arm9romOffset < (CARD_SECURE_AREA_OFFSET + CARD_SECURE_AREA_SIZE))) {
+		
+		if(ndsHeader->secureCRC16 != swiCRC16(0xFFFF, ((uint8_t*)secureArea) + (ndsHeader->arm9romOffset - CARD_SECURE_AREA_OFFSET), CARD_SECURE_AREA_SIZE - (ndsHeader->arm9romOffset - CARD_SECURE_AREA_OFFSET))) {
+			return ERR_SEC_CRC;
+		}
+	}
+	#endif
+
     //CycloDS doesn't like the dsi secure area being decrypted
-    if ((ndsHeader->arm9romOffset != 0x4000) || secureArea[0] || secureArea[1]) {
+    if ((ndsHeader->arm9romOffset != CARD_SECURE_AREA_OFFSET) || secureArea[0] || secureArea[1]) {
 		decryptSecureArea (gameCode->key, secureArea, NTR_CARD_KEY);
 	}
 
@@ -553,8 +675,13 @@ static void finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool em
 		for (int i = 0; i < 0x200; i ++) {
 			secureArea[i] = 0xe7ffdeff;
 		}
-		// Disabled error checks on secure area. This was able to boot a DS-Xtreme. May increase flashcart compatiblity drastically.
-		// return normalChip ? ERR_SEC_NORM : ERR_SEC_OTHR;
+
+		#ifdef DO_SECAREA_ZEROED_CHECK
+		// Disabled error checks on secure area in normal case.
+		// This was able to boot a DS-Xtreme. May increase flashcart compatiblity drastically.
+		if(strict_error_checking)
+			return normalChip ? ERR_SEC_NORM : ERR_SEC_OTHR;
+		#endif
 	}
 
 	// This is where regular firmware switches to DSi mode...
@@ -568,40 +695,17 @@ static void finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool em
 
 	// Increases compatibility with certain flashcarts...
 	if(do_banner_read) {
-		uint32_t dummy[0x200 / sizeof(uint32_t)];
-
-		// Read the end of ROM... DS does it before reading the icon...
-		if(!emulate_dsi)
-			cardParamCommand (CARD_CMD_DATA_READ, ndsHeader->romSize & (~0x1FF),
-				portFlags | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
-				dummy, 0x200 / sizeof(uint32_t));
-
-		size_t icon_size = 0x0A00;
-		// DSi BIOS seems to always read 0x2400 bytes,
-		// even when 0x840 is specified...?
-		// For now, respect the wishes of the header...
-		// Should this be under emulate_dsi...?
-		if(ROMsupportsDsiMode(ndsHeader))
-			icon_size = ((ndsHeader->icon_size + 0x1FF) >> 9) << 9;
-
-		for(int i = 0; i < icon_size / 0x200; i++)
-			cardParamCommand (CARD_CMD_DATA_READ, (ndsHeader->bannerOffset & (~0x1FF)) + (i * 0x200),
-				portFlags | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
-				dummy, 0x200 / sizeof(uint32_t));
-
-		// Read the end of ROM... DSi does it after reading the icon...
-		if(emulate_dsi)
-			cardParamCommand (CARD_CMD_DATA_READ, ndsHeader->romSize & (~0x1FF),
-				portFlags | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
-				dummy, 0x200 / sizeof(uint32_t));
+		int ret = doBannerRead(ndsHeader, emulate_dsi, strict_error_checking);
+		if(ret != ERR_NONE)
+			return ret;
 	}
+
+	return ERR_NONE;
 }
 
-int cardInit (sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, int* cartridgeType)
-{
+int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_dsi, bool strict_error_checking, int* cartridgeType) {
 	u32 portFlagsKey1, portFlagsSecRead;
 	bool chip_read = false;
-	bool emulate_dsi = false;
 	bool do_banner_read = true;
 	twlBlowfish = false;
 	normalChip = false;	// As defined by GBAtek, normal chip secure area is accessed in blocks of 0x200, other chip in blocks of 0x1000
@@ -628,12 +732,12 @@ int cardInit (sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, int* cartrid
 	// Maybe to be moved... Maybe not...
 	doChipIDRead(chipID, &chip_read);
 
-	/*
+	#ifdef DO_LOGO_CRC_CHECK
 	// Check logo CRC
-	if (ndsHeader->logoCRC16 != 0xCF56) {
+	if(strict_error_checking && (ndsHeader->logoCRC16 != 0xCF56)) {
 		return ERR_LOGO_CRC;
 	}
-	*/
+	#endif
 
 	if((*cartridgeType) == CARTRIDGETYPE_AUTODETECT) {
 		if(isCartridgeEmulated(ndsHeader))
@@ -656,8 +760,8 @@ int cardInit (sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, int* cartrid
 		portFlagsKey1 |= CARD_SEC_LARGE;
 
 	if((*cartridgeType) == CARTRIDGETYPE_EMULATED) {
-		for (i = 0; i < (0x4000 / 0x200); i++) {
-			cardParamCommand (CARD_CMD_HEADER_READ, (i * 0x200) + 0x4000,
+		for (i = 0; i < (CARD_SECURE_AREA_SIZE / 0x200); i++) {
+			cardParamCommand (CARD_CMD_HEADER_READ, (i * 0x200) + CARD_SECURE_AREA_OFFSET,
 			portFlags | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
 			secureArea + (i * (0x200 / sizeof(u32))), 0x200/sizeof(u32));
 		}
@@ -672,8 +776,7 @@ int cardInit (sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, int* cartrid
 	cardPolledTransfer((ndsHeader->cardControl13 & (CARD_WR|CARD_nRESET|CARD_CLK_SLOW)) | CARD_ACTIVATE, NULL, 0, cmdData);
 
 	if((*cartridgeType) == CARTRIDGETYPE_EMULATED) {
-		finalCardSetup(ndsHeader, gameCode, emulate_dsi, do_banner_read, cartridgeType);
-		return ERR_NONE;
+		return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType);
 	}
 
 	// 4llllmmm nnnkkkkk - Activate KEY2 Encryption Mode
@@ -734,9 +837,7 @@ int cardInit (sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, int* cartrid
     }
 	cardPolledTransfer(portFlagsKey1, NULL, 0, cmdData);
 
-	finalCardSetup(ndsHeader, gameCode, emulate_dsi, do_banner_read, cartridgeType);
-
-	return ERR_NONE;
+	return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType);
 }
 
 void cardReadBlock(u32 src, u8* dest)

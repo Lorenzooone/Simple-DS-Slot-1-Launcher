@@ -5,7 +5,7 @@ ENTRY(_start)
 MEMORY {
 
 	vram	: ORIGIN = 0x06020000, LENGTH = 128K
-	arm9ram	: ORIGIN = 0x023DA000, LENGTH = 4K		/* Used for the ARM9's functions */
+	arm9ram	: ORIGIN = 0x023DA000, LENGTH = 8K		/* Used for the ARM9's functions */
 }
 
 __vram_start	=	ORIGIN(vram);
@@ -46,6 +46,7 @@ SECTIONS
 		__arm9_start = . ;
 		*.arm9.*(.text*)
 		*.arm9.*(.data*)
+		*.arm9.*(.rodata*)
 		__arm9_bss_start = ABSOLUTE(.);
 		*.arm9.*(.bss*)
 		__arm9_bss_end = ABSOLUTE(.);

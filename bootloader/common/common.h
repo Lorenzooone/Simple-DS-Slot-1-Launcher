@@ -39,6 +39,8 @@
 #define ERR_SEC_OTHR 0x14
 #define ERR_LOGO_CRC 0x15
 #define ERR_HEAD_CRC 0x16
+#define ERR_SEC_CRC 0x17
+#define ERR_ICON_CRC 0x18
 // hookARM7Binary error codes:
 #define ERR_NOCHEAT 0x21
 #define ERR_HOOK 0x22
@@ -57,6 +59,9 @@
 #define ARM9_SETMBK_START 8
 #define ARM9_PRINT_MEM 9
 #define ARM9_RESET_SLOT_OFF 10
+#define ARM9_ASK_REINSERT_DS 11
+#define ARM9_FATAL_ERROR 12
+#define ARM9_CLEAR_ASK_REINSERT_DS 13
 //};
 
 extern tNDSHeader* ndsHeader;

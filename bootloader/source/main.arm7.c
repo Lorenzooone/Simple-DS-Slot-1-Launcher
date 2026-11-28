@@ -428,7 +428,7 @@ void arm7_resetMemory (void)
 
 	// clear most of EXRAM - except before 0x023F0000, which has the cheat data
 	memset_addrs_arm7(0x02004000, 0x023DA000);
-	memset_addrs_arm7(0x023DB000, 0x023F0000);
+	memset_addrs_arm7(0x023DC000, 0x023F0000);
 
 	// clear more of EXRAM, skipping the cheat data section
 	toncset ((void*)0x023F8000, 0, 0x10000 - CHEAT_DATA_SIZE);
@@ -795,10 +795,29 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 	u32 errorCode;
 	
 	// Init card
-	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, false, (int*)&bootloader_data->cartridgeType);
+	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, false, false, true, (int*)&bootloader_data->cartridgeType);
 	// Try salvaging it...
-	if(errorCode)
-		errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, true, (int*)&bootloader_data->cartridgeType);
+	if(errorCode) {
+		int num_iters_to_try = 2;
+		if(!isDSiMode())
+			num_iters_to_try = 100;
+
+		do {
+			if(!isDSiMode()) {
+				while(arm9_stateFlag != ARM9_READY);
+				arm9_stateFlag = ARM9_ASK_REINSERT_DS;
+				while (arm9_stateFlag != ARM9_READY);
+
+				uint32_t keys = (REG_KEYINPUT) | ((*(vuint16*)0x04000136) << 16);
+				uint32_t mask_allowed = (KEY_R | KEY_L) | ((KEYXY_X | KEYXY_Y) << 16);
+				while(((keys & mask_allowed) == mask_allowed))
+					keys = (REG_KEYINPUT) | ((*(vuint16*)0x04000136) << 16);
+			}
+			errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, true, false, false, (int*)&bootloader_data->cartridgeType);
+			if(num_iters_to_try != 100)
+				num_iters_to_try -= 1;
+		} while((num_iters_to_try > 0) && errorCode);
+	}
 	// No way to do this. Return
 	if(errorCode)
 		return errorCode;
@@ -1063,6 +1082,10 @@ void arm7_main (void) {
 	errorCode = arm7_loadBinary(dsiHeaderTemp);
 	if (errorCode) {
 		debugOutput(errorCode);
+		while(arm9_stateFlag != ARM9_READY);
+		arm9_stateFlag = ARM9_FATAL_ERROR;
+		while (arm9_stateFlag != ARM9_READY);
+		while (arm9_stateFlag == ARM9_READY); // Error out...
 	}
 
 	if (isDSiMode()) {

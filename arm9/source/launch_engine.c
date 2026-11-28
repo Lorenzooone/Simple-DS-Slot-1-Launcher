@@ -25,7 +25,6 @@
 #include "cardengine_arm7_dsi_exp_ram_bin.h"
 #include "launch_engine.h"
 #include "tonccpy.h"
-#include "min_font_bin.h"
 
 #include "cardengine_defs.h"
 #include "bootloader_defs.h"
@@ -39,10 +38,6 @@ static void set_ram_mode(uint8_t mode) {
 
 __attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* launch_engine_data, uint32_t boot_type, char* boot_path, bool is_dsi_cart, bool is_3ds, bool is_on_debugger)
 {
-	bool pass_min_font = true;
-	#ifndef DO_BOOTLOADER_DEBUG_PRINTS
-	pass_min_font = false;
-	#endif
 	int dsi_mode_enabled = 0;
 	if(isDSiMode()) {
 		dsi_mode_enabled = 1;
@@ -121,14 +116,6 @@ __attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* laun
 
 	// Give the VRAM to the ARM7
 	VRAM_D_CR = VRAM_ENABLE | VRAM_D_ARM7_0x06020000;
-
-	if(pass_min_font) {
-		VRAM_A_CR = VRAM_ENABLE;
-		vramSetBankA(VRAM_A_MAIN_BG);
-		for(int i = 0; i < (min_font_bin_size / 2); i++) {
-			((volatile uint16_t*)0x06000000)[i] = min_font_bin[i * 2] | (min_font_bin[(i * 2) + 1] << 8);
-		}
-	}
 
 	// Reset into a passme loop
 	REG_EXMEMCNT |= ARM7_OWNS_ROM | ARM7_OWNS_CARD;

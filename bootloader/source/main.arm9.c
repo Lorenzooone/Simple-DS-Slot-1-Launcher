@@ -45,7 +45,11 @@
 
 #include "common.h"
 #include "bootloader_defs.h"
+#include "error_message_bootloader_png.h"
+#include "ds_reinsert_message_bootloader_png.h"
+#ifdef DO_BOOTLOADER_DEBUG_PRINTS
 #include "min_font_bin.h"
+#endif
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // Important things
@@ -232,6 +236,13 @@ static void u32_to_screen(volatile uint16_t* vram_map, uint32_t value) {
 	ux_to_screen(vram_map, value, 4);
 }
 
+static void wipe_screen(volatile uint16_t* vram_target_map) {
+	for(int i = 0; i < (SCREEN_HEIGHT >> 3); i++) {
+		for(int j = 0; j < (SCREEN_WIDTH >> 3); j++)
+			vram_target_map[(i * SCREEN_WIDTH >> 3) + j] = 0;
+	}
+}
+
 void memory_view_to_screen(uint8_t* address) {
 	#define TILE_1D_MAP (1<<4)
 	#define ACTIVATE_SCREEN_HW (1<<16)
@@ -252,19 +263,66 @@ void memory_view_to_screen(uint8_t* address) {
 	REG_BG0CNT_SUB = 0x0100;
 	vramSetBankA(VRAM_A_MAIN_BG);
 
+	#ifdef DO_BOOTLOADER_DEBUG_PRINTS
+	volatile unsigned int* vram_target_gfx = (volatile unsigned int*)0x06000000;
+	unsigned int* min_font_bin_uint = (unsigned int*)min_font_bin;
+	for(size_t i = 0; i < (min_font_bin_size / sizeof(vram_target_gfx[0])); i++)
+		vram_target_gfx[i] = min_font_bin_uint[i];
+	#endif
+
 	volatile uint16_t* vram_target_map = (volatile uint16_t*)0x06000800;
+	wipe_screen(vram_target_map);
 	size_t single_iter_shown = 8;
-	for(int i = 0; i < SCREEN_HEIGHT >> 3; i++) {
+
+	for(int i = 0; i < (SCREEN_HEIGHT >> 3); i++) {
 		u32_to_screen(&vram_target_map[(i * (SCREEN_WIDTH >> 3))], (uintptr_t)(address + (single_iter_shown * i)));
 		int start = 9;
 		for(int j = 0; j < single_iter_shown; j++)
 			u8_to_screen(&vram_target_map[(i * (SCREEN_WIDTH >> 3)) + start + (j * 3)], address[(single_iter_shown * i) + j]);
 	}
 
-	while(!(REG_KEYINPUT & KEY_A));
 	while(REG_KEYINPUT & KEY_A);
+	while(!(REG_KEYINPUT & KEY_A));
+
 	for(int i = 0; i < (SCREEN_HEIGHT >> 3) * (SCREEN_WIDTH >> 3); i++)
 		vram_target_map[i] = 0;
+}
+
+void preprinted_message_to_screen(const unsigned int* tiles, size_t tiles_len, const unsigned short* map, size_t map_len, const unsigned short* pal, size_t pal_len) {
+	REG_POWERCNT = (vu16) (POWER_LCD | POWER_2D_A);
+	VRAM_A_CR = VRAM_ENABLE;
+	REG_DISPSTAT = 0;
+    REG_DISPCNT = 0 | TILE_1D_MAP | ACTIVATE_SCREEN_HW | (0x1 << 8);
+    REG_DISPCNT_SUB = 0 | TILE_1D_MAP | ACTIVATE_SCREEN_HW | (0x1 << 8);
+	//videoSetMode(0);
+	//videoSetModeSub(0);
+	for(size_t i = 0; i < (pal_len / sizeof(BG_PALETTE[0])); i++) {
+		BG_PALETTE[i] = pal[i];
+		BG_PALETTE_SUB[i] = pal[i];
+	}
+	REG_BG0CNT = 0x0100;
+	REG_BG0CNT_SUB = 0x0100;
+	vramSetBankA(VRAM_A_MAIN_BG);
+
+	volatile unsigned int* vram_target_gfx = (volatile unsigned int*)0x06000000;
+	for(size_t i = 0; i < (tiles_len / sizeof(vram_target_gfx[0])); i++) {
+		// Stored as 1bpp, do the processing needed
+		// to get to 4bpp...
+		uint32_t curr_halftile = tiles[i];
+		for(int j = 0; j < 4; j++) {
+			uint32_t curr_to_add = 0;
+			uint8_t curr_byte = (curr_halftile >> (j * 8)) & 0xFF;
+			for(int k = 0; k < 8; k++)
+				if((curr_byte >> k) & 1)
+					curr_to_add |= 0x1 << (4 * k);
+			vram_target_gfx[(i * 4) + j] = curr_to_add;
+		}
+	}
+
+	volatile uint16_t* vram_target_map = (volatile uint16_t*)0x06000800;
+	wipe_screen(vram_target_map);
+	for(size_t i = 0; i < (map_len / sizeof(vram_target_map[0])); i++)
+		vram_target_map[i] = map[i];
 }
 
 /*-------------------------------------------------------------------------
@@ -316,16 +374,8 @@ void __attribute__((target("arm"))) arm9_main (void) {
 		TIMER_DATA(i) = 0;
 	}
 
-	bool ignore_min_font = true;
-	#ifndef DO_BOOTLOADER_DEBUG_PRINTS
-	ignore_min_font = false;
-	#endif
 	int vram_a_u16_offset = 0;
 	int vram_a_size_removed = 0;
-	if(ignore_min_font) {
-		vram_a_u16_offset = min_font_bin_size / 2;
-		vram_a_size_removed = vram_a_u16_offset * 2;
-	}
 	
 	// Clear out FIFO
 	REG_IPC_SYNC = 0;
@@ -377,6 +427,14 @@ void __attribute__((target("arm"))) arm9_main (void) {
 		if (arm9_stateFlag == ARM9_DISPERR) {
 			// Re-enable for debugging
 			//arm9_errorOutput (arm9_errorCode, arm9_errorClearBG);
+			arm9_stateFlag = ARM9_READY;
+		}
+		if (arm9_stateFlag == ARM9_ASK_REINSERT_DS) {
+			preprinted_message_to_screen(ds_reinsert_message_bootloader_pngTiles, ds_reinsert_message_bootloader_pngTilesLen, ds_reinsert_message_bootloader_pngMap, ds_reinsert_message_bootloader_pngMapLen, ds_reinsert_message_bootloader_pngPal, ds_reinsert_message_bootloader_pngPalLen);
+			arm9_stateFlag = ARM9_READY;
+		}
+		if (arm9_stateFlag == ARM9_FATAL_ERROR) {
+			preprinted_message_to_screen(error_message_bootloader_pngTiles, error_message_bootloader_pngTilesLen, error_message_bootloader_pngMap, error_message_bootloader_pngMapLen, error_message_bootloader_pngPal, error_message_bootloader_pngPalLen);
 			arm9_stateFlag = ARM9_READY;
 		}
 		if (arm9_stateFlag == ARM9_RESET_SLOT_OFF) {

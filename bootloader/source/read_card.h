@@ -31,7 +31,7 @@
 #define CARD_DATA_OFFSET (0x8000)
 #define CARD_DATA_BLOCK_SIZE (0x200)
 
-int cardInit (sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, int* cartridgeType);
+int cardInit (sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_dsi, bool strict_error_checking, int* cartridgeType);
 
 void cardReadDirect (u32 src, u8* dest, size_t size);
 
