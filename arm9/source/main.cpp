@@ -24,12 +24,13 @@
 #include <stdio.h>
 #include <string>
 
-#include "nds_card.h"
 #include "launch_engine.h"
 #include "old_launch_engine_structs.h"
 #include "cardengine_defs.h"
 #include "bootloader_defs.h"
 #include "utils.h"
+
+#include "header_reader.h"
 
 #define VERSION_STR "1.4.1.7"
 
@@ -98,10 +99,7 @@ struct all_options_data_t {
 	int cursor_index;
 };
 
-struct alignas(32) {
-sNDSHeader header;
-char padding[0x200 - sizeof(sNDSHeader)];
-} ndsHeader;
+tDSiHeader ndsHeader;
 
 struct all_options_data_t all_options_data;
 
@@ -403,7 +401,7 @@ void cart_reset() {
 }
 
 static bool is_dsi_cartridge() {
-	return ndsHeader.header.unitCode > 0;
+	return ndsHeader.ndshdr.unitCode > 0;
 }
 
 static void set_default_val(int* value, uint8_t default_ds, uint8_t default_dsi) {
@@ -443,11 +441,12 @@ static void setup_defaults(struct launch_engine_data_t* launch_engine_data, bool
 	set_default_val(&launch_engine_data->soundFreq, DEFAULT_SOUNDFREQ_DS, DEFAULT_SOUNDFREQ_DSI);
 }
 
-static void do_card_read_header(uintptr_t nds_header_ptr, size_t size_of_buffer, bool do_on_arm7) {
+static void do_card_read_header(uintptr_t nds_header_ptr, size_t size_of_buffer, bool do_on_arm7, bool emulate_dsi) {
 	if(!do_on_arm7) {
 		// Set the owner to ARM9 for reading
 		if(sysGetCardOwner() != BUS_OWNER_ARM9)
 			sysSetCardOwner(BUS_OWNER_ARM9);
+		customHeaderRead((tDSiHeader*)nds_header_ptr, emulate_dsi);
 		cardReadHeader((uint8_t*)nds_header_ptr);
 		return;
 	}
@@ -463,7 +462,7 @@ static void do_card_read_header(uintptr_t nds_header_ptr, size_t size_of_buffer,
 	// Send the address
 	fifoSendValue32(FIFO_USER_03, nds_header_ptr);
 	// Send the header read command
-	fifoSendValue32(FIFO_USER_02, 0);
+	fifoSendValue32(FIFO_USER_02, emulate_dsi ? 2 : 0);
 
 	// Check for an answer
 	while(!fifoCheckValue32(FIFO_USER_02));
@@ -475,15 +474,15 @@ static void do_card_read_header(uintptr_t nds_header_ptr, size_t size_of_buffer,
 }
 
 static bool is_read_header_right() {
-	return ndsHeader.header.headerCRC16 == swiCRC16(0xFFFF, (void*)&ndsHeader, 0x15E);
+	return ndsHeader.ndshdr.headerCRC16 == swiCRC16(0xFFFF, (void*)&ndsHeader.ndshdr, 0x15E);
 }
 
 static void cartridge_read_header_data_total() {
-	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false);
+	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false, false);
 	if(is_read_header_right())
 		return;
 	cart_reset();
-	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false);
+	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false, false);
 }
 
 bool is_card_ready(bool do_read) {
@@ -603,7 +602,7 @@ void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_da
 	char name[256];
 	sprintf(&name[0], "----");
 	if(success) {
-		memcpy(&name[0], &ndsHeader.header.gameCode[0], 4);
+		memcpy(&name[0], &ndsHeader.ndshdr.gameCode[0], 4);
 		name[4] = 0x00;
 	}
 	PRINT_FUNCTION("ID: %s", name);
@@ -615,7 +614,7 @@ void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_da
 	}
 	sprintf(&name[0], "------------");
 	if(success) {
-		memcpy(&name[0], &ndsHeader.header.gameTitle[0], 12);
+		memcpy(&name[0], &ndsHeader.ndshdr.gameTitle[0], 12);
 		name[12] = 0x00;
 	}
 	PRINT_FUNCTION("\nName: %s\n", name);
@@ -1001,9 +1000,9 @@ int main(int argc, char **argv) {
 		done = is_card_ready(false);
 
 	if(done) {
-		const auto& gameCode = ndsHeader.header.gameCode;
-		const auto& gameTitle = ndsHeader.header.gameTitle;
-		const auto& makerCode = ndsHeader.header.makercode;
+		const auto& gameCode = ndsHeader.ndshdr.gameCode;
+		const auto& gameTitle = ndsHeader.ndshdr.gameTitle;
+		const auto& makerCode = ndsHeader.ndshdr.makercode;
 		if(are_same_strings_with_trailing_0s(gameCode, __NDSHeader->gameCode, 4) && are_same_strings_with_trailing_0s(makerCode, __NDSHeader->makercode, 2) && are_same_strings_with_trailing_0s(gameTitle, __NDSHeader->gameTitle, 12))
 			done = false;
 	} 

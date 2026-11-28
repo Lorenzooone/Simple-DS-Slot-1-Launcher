@@ -11,8 +11,8 @@ ARM_NONE_EABI_PATH	?= $(WONDERFUL_TOOLCHAIN)/toolchain/gcc-arm-none-eabi/bin/
 # Source code paths
 # -----------------
 
-SOURCEDIRS	:= source
-INCLUDEDIRS	:=
+SOURCEDIRS	:= source ../common/source/tonccpy ../common/source_top/header_reader
+INCLUDEDIRS	:= ../common/include
 BINDIRS		:=
 
 # Defines passed to all files

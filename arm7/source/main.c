@@ -20,6 +20,8 @@
 #include <nds/arm7/input.h>
 #include <nds/system.h>
 
+#include "header_reader.h"
+
 void VcountHandler() {
 	inputGetAndSend();
 }
@@ -53,12 +55,19 @@ void command_handler(uint32_t command) {
 			while(fifoCheckValue32(FIFO_USER_03))
 				ptr = fifoGetValue32(FIFO_USER_03);
 
-			cardReadHeader((uint8_t*)ptr);
+			customHeaderRead((tDSiHeader*)ptr, false);
 			fifoSendValue32(FIFO_USER_02, 0);
 			break;
 		case 1:
 			REG_ROMCTRL = CARD_nRESET;
 			fifoSendValue32(FIFO_USER_02, 1);
+			break;
+		case 2:
+			while(fifoCheckValue32(FIFO_USER_03))
+				ptr = fifoGetValue32(FIFO_USER_03);
+
+			customHeaderRead((tDSiHeader*)ptr, true);
+			fifoSendValue32(FIFO_USER_02, 2);
 			break;
 		default:
 			break;
