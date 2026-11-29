@@ -20,6 +20,7 @@
 #include <nds/fifocommon.h>
 #include <fat.h>
 #include <sys/stat.h>
+#include <dirent.h>
 
 #include <stdio.h>
 #include <string>
@@ -31,6 +32,7 @@
 #include "utils.h"
 
 #include "header_reader.h"
+#include "reset_to_loader.h"
 
 #define VERSION_STR "1.4.1.7"
 
@@ -59,6 +61,7 @@
 #define DEFAULT_EMULATE_DSI_CART_READ 0
 
 #define DEFAULT_AUTOBOOT 1
+#define DEFAULT_BOOT_TO_LAUNCHER_NO_CART 0
 
 #define DEFAULT_VALUE_GENERIC -1
 
@@ -73,6 +76,7 @@ struct all_saved_data_t {
 	uint32_t version;
 	struct launch_engine_data_t launch_engine_data;
 	int autoboot;
+	int boot_to_launcher_no_cart;
 } PACKED ALIGNED(4);
 
 struct all_saved_data_t_1_0 {
@@ -107,6 +111,7 @@ struct all_options_data_t {
 };
 
 tDSiHeader ndsHeader;
+unlaunch_path_data_s unlaunch_path_data_transmittable;
 
 struct all_options_data_t all_options_data;
 
@@ -277,6 +282,7 @@ void reset_all_saved_data(struct all_saved_data_t* all_saved_data) {
 	all_saved_data->launch_engine_data.remove_debugger_monitor = DEFAULT_REMOVEDEBUGGERMONITOR;
 	all_saved_data->launch_engine_data.emulate_dsi_cart_read = DEFAULT_EMULATE_DSI_CART_READ;
 	all_saved_data->autoboot = DEFAULT_AUTOBOOT;
+	all_saved_data->boot_to_launcher_no_cart = DEFAULT_BOOT_TO_LAUNCHER_NO_CART;
 }
 
 void reset_all_options_data(struct all_options_data_t* all_options_data) {
@@ -359,6 +365,7 @@ static void convert_saved_data_t1_3_to_t1_4(struct all_saved_data_t* all_saved_d
 	target_saved_data->launch_engine_data.cartridge_read_type = old_saved_data.launch_engine_data.cartridge_read_type;
 	target_saved_data->launch_engine_data.remove_debugger_monitor = old_saved_data.launch_engine_data.remove_debugger_monitor;
 	target_saved_data->launch_engine_data.emulate_dsi_cart_read = DEFAULT_EMULATE_DSI_CART_READ;
+	target_saved_data->boot_to_launcher_no_cart = DEFAULT_BOOT_TO_LAUNCHER_NO_CART;
 	target_saved_data->version = SAVED_VERSION;
 }
 
@@ -950,6 +957,165 @@ static void clean_cheat_data(uintptr_t cheat_data_address) {
 	*((u32*)cheat_data_address) = 0xCF000000;
 }
 
+static void read_hwinfo_launcher_data(char* string_to_check_for) {
+	const char filepath[] = "nand:/sys/HWINFO_S.dat";
+
+	if(access(filepath, F_OK) != 0)
+		return;
+
+	FILE* file_read = fopen(filepath, "rb");
+
+	if(!file_read)
+		return;
+
+	const int hwinfo_important_data_size = 0xA4;
+	uint8_t data_hwinfo[hwinfo_important_data_size];
+	size_t read_data = fread(data_hwinfo, 1, hwinfo_important_data_size, file_read);
+
+	fclose(file_read);
+
+	if(read_data < hwinfo_important_data_size)
+		return;
+
+	for(int i = 0; i < 4; i++)
+		string_to_check_for[i] = data_hwinfo[0xA4 - (i + 1)];
+}
+
+
+static void populate_path_launcher_initial(unlaunch_path_data_s* unlaunch_path_data, const char* string_to_check_for) {
+	memset(unlaunch_path_data->path, 0, MAX_UNLAUNCH_PATH_SIZE);
+	unlaunch_path_data->path_size = 0;
+
+	const char base_path[] = "nand:/title/00030017/";
+	memcpy(unlaunch_path_data->path, base_path, strlen(base_path));
+	unlaunch_path_data->path_size = strlen(base_path);
+
+	for(int i = 0; i < 4; i++) {
+		for(int j = 0; j < 2; j++) {
+			uint8_t nybble = (string_to_check_for[i] >> (4 * (1 - j))) & 0xF;
+			char to_add = '0';
+			if(nybble < 0xA)
+				to_add += nybble;
+			else
+				to_add = 'a' + (nybble - 0xA);
+			unlaunch_path_data->path[unlaunch_path_data->path_size++] = to_add;
+		}
+	}
+
+	const char added_path[] = "/content/";
+	memcpy(unlaunch_path_data->path + unlaunch_path_data->path_size, added_path, strlen(added_path));
+	unlaunch_path_data->path_size += strlen(added_path);
+}
+
+static bool find_launcher_path(unlaunch_path_data_s* unlaunch_path_data, const char* string_to_check_for) {
+	populate_path_launcher_initial(unlaunch_path_data, string_to_check_for);
+	if(access((const char*)unlaunch_path_data->path, F_OK) != 0)
+		return false;
+
+	DIR* dir;
+	struct dirent* ent;
+	dir = opendir((const char*)unlaunch_path_data->path);
+	if(dir == NULL)
+		return false;
+
+	ent = readdir(dir);
+	while(ent != NULL) {
+		const char target[] = "********.app";
+		bool matches = strlen(target) == strnlen(ent->d_name, strlen(target) + 1);
+		if(matches) {
+			for(size_t i = 0; i < strlen(target); i++) {
+				if(target[i] != '*') {
+					if(target[i] != ent->d_name[i]) {
+						matches = false;
+						break;
+					}
+				}
+			}
+		}
+		if(matches) {
+			memcpy(unlaunch_path_data->path + unlaunch_path_data->path_size, ent->d_name, strlen(ent->d_name));
+			unlaunch_path_data->path_size += strlen(ent->d_name);
+			// Check everything is okay one final time...
+			if(access((const char*)unlaunch_path_data->path, F_OK) == 0) {
+				closedir(dir);
+				return true;
+			}
+		}
+
+		ent = readdir(dir);
+	}
+	closedir(dir);
+
+	return false;
+}
+
+static void populate_unlaunch_path_data_launcher(unlaunch_path_data_s* unlaunch_path_data) {
+	if(!unlaunch_path_data->should_do_unlaunch)
+		return;
+
+	// This is fine because BlocksDS protects the second access, if it is
+	// a second access at all...
+	if((!nandInit(true)) || (access("nand:/", F_OK) != 0)) {
+		unlaunch_path_data->should_do_unlaunch = false; // Error out if no NAND access...
+		return;
+	}
+
+	char string_to_check_for[] = "HNAA";
+
+	read_hwinfo_launcher_data(string_to_check_for);
+
+	// Normally this is where is should end...
+	if(find_launcher_path(unlaunch_path_data, string_to_check_for))
+		return;
+
+	if(find_launcher_path(unlaunch_path_data, "HNAJ"))
+		return;
+
+	if(find_launcher_path(unlaunch_path_data, "HNAP"))
+		return;
+
+	if(find_launcher_path(unlaunch_path_data, "HNAE"))
+		return;
+
+	if(find_launcher_path(unlaunch_path_data, "HNAU"))
+		return;
+
+	if(find_launcher_path(unlaunch_path_data, "HNAK"))
+		return;
+
+	if(find_launcher_path(unlaunch_path_data, "HNAC"))
+		return;
+
+	if(find_launcher_path(unlaunch_path_data, "HNAA"))
+		return;
+
+	// No valid launcher was found...
+	unlaunch_path_data->should_do_unlaunch = false;
+}
+
+static void reboot_to_launcher(bool is_3ds) {
+	unlaunch_path_data_transmittable.should_do_unlaunch = false;
+	if(isDSiMode() && (!is_3ds))
+		unlaunch_path_data_transmittable.should_do_unlaunch = true;
+	populate_unlaunch_path_data_launcher(&unlaunch_path_data_transmittable);
+
+	// Ensure nothing is queued
+	while(fifoCheckValue32(FIFO_USER_02))
+		fifoGetValue32(FIFO_USER_02);
+
+	// Ensure the data is properly accessible
+	DC_InvalidateAll();
+	// Enqueue the data to the ARM7.
+	fifoSendValue32(FIFO_USER_03, (uintptr_t)&unlaunch_path_data_transmittable);
+	// Enqueue a reboot to launcher...
+	fifoSendValue32(FIFO_USER_02, 3);
+
+	// Wait for an answer, should never come...
+	while(!fifoCheckValue32(FIFO_USER_02));
+	while(fifoCheckValue32(FIFO_USER_02))
+		fifoGetValue32(FIFO_USER_02);
+}
+
 int main(int argc, char **argv) {
 	fifoSendValue32(FIFO_PM, PM_REQ_SLEEP_DISABLE);
 
@@ -1025,13 +1191,21 @@ int main(int argc, char **argv) {
 
 	sysSetCardOwner(BUS_OWNER_ARM9);
 
+	if((!isDSiMode()) || is_3ds)
+		all_options_data.all_saved_data.boot_to_launcher_no_cart = 0;
+
 	if(has_been_booted_from_unlaunch(is_3ds))
 		cart_reset();
 
 	cartridge_read_header_data_total(all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 
-	if((!(curr_keys & KEY_B)) && all_options_data.all_saved_data.autoboot)
+	if((!(curr_keys & KEY_B)) && (all_options_data.all_saved_data.autoboot || all_options_data.all_saved_data.boot_to_launcher_no_cart)) {
 		done = is_card_ready(false, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
+		if((!done) && all_options_data.all_saved_data.boot_to_launcher_no_cart)
+			reboot_to_launcher(is_3ds);
+		if(!all_options_data.all_saved_data.autoboot)
+			done = false;
+	}
 
 	if(done) {
 		const auto& gameCode = ndsHeader.ndshdr.gameCode;

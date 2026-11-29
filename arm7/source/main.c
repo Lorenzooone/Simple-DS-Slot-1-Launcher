@@ -21,6 +21,7 @@
 #include <nds/system.h>
 
 #include "header_reader.h"
+#include "reset_to_loader.h"
 
 void VcountHandler() {
 	inputGetAndSend();
@@ -52,6 +53,7 @@ void command_handler(uint32_t command) {
 	uintptr_t ptr = 0;
 	switch(command) {
 		case 0:
+			while(!fifoCheckValue32(FIFO_USER_03));
 			while(fifoCheckValue32(FIFO_USER_03))
 				ptr = fifoGetValue32(FIFO_USER_03);
 
@@ -63,11 +65,29 @@ void command_handler(uint32_t command) {
 			fifoSendValue32(FIFO_USER_02, 1);
 			break;
 		case 2:
+			while(!fifoCheckValue32(FIFO_USER_03));
 			while(fifoCheckValue32(FIFO_USER_03))
 				ptr = fifoGetValue32(FIFO_USER_03);
 
 			customHeaderRead((tDSiHeader*)ptr, true);
 			fifoSendValue32(FIFO_USER_02, 2);
+			break;
+		case 3:
+			while(!fifoCheckValue32(FIFO_USER_03));
+			while(fifoCheckValue32(FIFO_USER_03))
+				ptr = fifoGetValue32(FIFO_USER_03);
+
+			REG_MASTER_VOLUME = 0;
+			int oldIME = enterCriticalSection();
+			setRebootParamsToLauncher((unlaunch_path_data_s*)ptr);
+			i2cWriteRegister(0x4a,0x12, i2cReadRegister(0x4a, 0x12) | 1); // 3DS - is_twl - Do not trust gbatek for this register - Thanks TuxSH!
+			i2cWriteRegister(0x4a,0x70,0x01);
+			i2cWriteRegister(0x4a,0x11,0x01);	// Reboot game
+			leaveCriticalSection(oldIME);
+			// From blocksds code, 20 ms
+			swiDelay(20 * 0x20BA);
+			// Technically never executed...
+			fifoSendValue32(FIFO_USER_02, 3);
 			break;
 		default:
 			break;
