@@ -5,17 +5,21 @@ static bool ROMsupportsDsiMode(tDSiHeader* ndsHeader) {
 	return (ndsHeader->ndshdr.unitCode > 0);
 }
 
+static void wait_vblanks(int num_vblanks) {
+	for(int i = 0; i < num_vblanks; i++)
+		swiWaitForVBlank();
+}
+
 static void slot_reset_shared() {
 	REG_ROMCTRL=0;
 	REG_AUXSPICNT=0;
 	//ioDelay2(167550);
-	for(int i = 0; i < 25; i++)
-		swiWaitForVBlank();
+	wait_vblanks(5 + 1);
 	REG_AUXSPICNT=CARD_CR1_ENABLE|CARD_CR1_IRQ;
 	REG_ROMCTRL=CARD_nRESET|CARD_SEC_SEED;
-	while(REG_ROMCTRL&CARD_BUSY) ;
+	while(REG_ROMCTRL&CARD_BUSY);
 	cardReset();
-	while(REG_ROMCTRL&CARD_BUSY) ;
+	while(REG_ROMCTRL&CARD_BUSY);
 }
 
 static void doChipIDRead(uint32_t* chipID, bool* chip_read, bool* normalChip) {
@@ -27,8 +31,8 @@ static void doChipIDRead(uint32_t* chipID, bool* chip_read, bool* normalChip) {
 	*chip_read = true;
 }
 
-// While this works properly for DSPico, it doesn't seem to work
-// for the Action Replay DSi... Wonder what they look for...
+// While this works properly for DSPico, it only works once before
+// needing a slot reset for the Action Replay DSi...
 void customHeaderRead(tDSiHeader* ndsHeader, bool emulate_dsi) {
 	int i;
 	uint32_t chipID = 0;

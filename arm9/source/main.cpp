@@ -350,6 +350,11 @@ FILE *fopen_mkdir(const char *path, const char *mode) {
     return fopen(path,mode);
 }
 
+static void wait_vblanks(int num_waits) {
+	for(int i = 0; i < num_waits; i++)
+		swiWaitForVBlank();
+}
+
 static void _cart_reset_stop_arm7(int num_waits) {
 	// Ensure nothing is queued...
 	while(fifoCheckValue32(FIFO_USER_02))
@@ -363,8 +368,7 @@ static void _cart_reset_stop_arm7(int num_waits) {
 	fifoSendValue32(FIFO_USER_02, 1);
 
 	// Eat a bit of the waits...
-	for(int i = 0; i < num_waits; i++)
-		swiWaitForVBlank();
+	wait_vblanks(num_waits);
 
 	// Check for an answer
 	while(!fifoCheckValue32(FIFO_USER_02));
@@ -378,21 +382,14 @@ static void _cart_reset_stop_arm7(int num_waits) {
 static void _cart_reset(int frames) {
 	if(isDSiMode()) {
 		disableSlot1();
-		for(int i = 0; i < frames; i++)
-			swiWaitForVBlank();
+		wait_vblanks(frames);
 		enableSlot1();
-		while(REG_ROMCTRL & CARD_BUSY)
-			swiWaitForVBlank();
-		for(int i = 0; i < 2; i++)
-			swiWaitForVBlank();
+		while(REG_ROMCTRL & CARD_BUSY);
+		wait_vblanks(2);
 		REG_ROMCTRL = CARD_nRESET;
-		int num_waits_arm7_reset = 0;
-		// For some reason, this breaks some flashcarts...
-		// Have it in case some flashcart needs it in the future.
-		num_waits_arm7_reset = 2;
+		int num_waits_arm7_reset = 2;
 		_cart_reset_stop_arm7(num_waits_arm7_reset);
-		for(int i = 0; i < (15 - num_waits_arm7_reset); i++)
-			swiWaitForVBlank();
+		wait_vblanks(2 + 1 - num_waits_arm7_reset);
 	}
 }
 
@@ -447,7 +444,6 @@ static void do_card_read_header(uintptr_t nds_header_ptr, size_t size_of_buffer,
 		if(sysGetCardOwner() != BUS_OWNER_ARM9)
 			sysSetCardOwner(BUS_OWNER_ARM9);
 		customHeaderRead((tDSiHeader*)nds_header_ptr, emulate_dsi);
-		cardReadHeader((uint8_t*)nds_header_ptr);
 		return;
 	}
 
@@ -492,7 +488,7 @@ bool is_card_ready(bool do_read) {
 	if(!is_ready)
 		return is_ready;
 	// Wait for card to stablize before continuing
-	for (int i = 0; i < 10; i++) { swiWaitForVBlank(); }
+	wait_vblanks(10);
 	return is_ready;
 }
 
@@ -927,10 +923,13 @@ int main(int argc, char **argv) {
 	// Reset cheat data, since we won't be using it regardless...
 	clean_cheat_data(0x023F0000);
 	u32 curr_keys = 0;
+	bool is_first_run = true;
 	do {
-		swiWaitForVBlank();
+		if(!is_first_run)
+			swiWaitForVBlank();
 		scanKeys();
 		curr_keys = keysHeld();
+		is_first_run = false;
 	} while((curr_keys & (KEY_DEBUG | KEY_SELECT)) && (!(curr_keys & KEY_B)));
 
 	bool done = false;
@@ -990,9 +989,8 @@ int main(int argc, char **argv) {
 
 	sysSetCardOwner(BUS_OWNER_ARM9);
 
-	if(has_been_booted_from_unlaunch(is_3ds)) {
-		_cart_reset(20);
-	}
+	if(has_been_booted_from_unlaunch(is_3ds))
+		cart_reset();
 
 	cartridge_read_header_data_total();
 

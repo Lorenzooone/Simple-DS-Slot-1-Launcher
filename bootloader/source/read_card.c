@@ -188,10 +188,8 @@ static void slot_reset_dsi() {
 	while(REG_ROMCTRL & CARD_BUSY);
 	wait_vblanks(2);
 	REG_ROMCTRL = CARD_nRESET;
-	// For some reason, this breaks some flashcarts...
-	// Have it in case some flashcart needs it in the future.
 	slot_reset_off_arm9_dsi();
-	wait_vblanks(15);
+	wait_vblanks(2 + 1);
 	// Wait for card to stabilize...
 }
 
@@ -199,12 +197,12 @@ static void slot_reset_shared() {
 	REG_ROMCTRL=0;
 	REG_AUXSPICNT=0;
 	//ioDelay2(167550);
-	wait_vblanks(25);
+	wait_vblanks(5 + 1);
 	REG_AUXSPICNT=CARD_CR1_ENABLE|CARD_CR1_IRQ;
 	REG_ROMCTRL=CARD_nRESET|CARD_SEC_SEED;
-	while(REG_ROMCTRL&CARD_BUSY) ;
+	while(REG_ROMCTRL&CARD_BUSY);
 	cardReset();
-	while(REG_ROMCTRL&CARD_BUSY) ;
+	while(REG_ROMCTRL&CARD_BUSY);
 }
 
 void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType) {
@@ -380,11 +378,11 @@ void switchToRegularBlowfish(sNDSHeaderExt* ndsHeader) {
 	if(isDSiMode()) { 
 		// Reset card slot
 		disableSlot1();
-		wait_vblanks(25);
+		wait_vblanks(10);
 		enableSlot1();
 		wait_vblanks(2);
 		REG_ROMCTRL = CARD_nRESET;
-		wait_vblanks(15);
+		wait_vblanks(3);
 
 		// Dummy command sent after card reset
 		cardParamCommand (CARD_CMD_DUMMY, 0,
