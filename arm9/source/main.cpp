@@ -1093,11 +1093,32 @@ static void populate_unlaunch_path_data_launcher(unlaunch_path_data_s* unlaunch_
 	unlaunch_path_data->should_do_unlaunch = false;
 }
 
-static void reboot_to_launcher(bool is_3ds) {
+static void populate_unlaunch_path_data_filemenu(unlaunch_path_data_s* unlaunch_path_data) {
+	if(!unlaunch_path_data->should_do_unlaunch)
+		return;
+
+	memset(unlaunch_path_data->path, 0, MAX_UNLAUNCH_PATH_SIZE);
+	unlaunch_path_data->path_size = 0;
+
+	const char base_path[] = "menu:";
+	memcpy(unlaunch_path_data->path, base_path, strlen(base_path));
+	unlaunch_path_data->path_size = strlen(base_path);
+}
+
+static void reboot_to_launcher(bool is_3ds, int boot_to_launcher_no_cart_kind) {
 	unlaunch_path_data_transmittable.should_do_unlaunch = false;
 	if(isDSiMode() && (!is_3ds))
 		unlaunch_path_data_transmittable.should_do_unlaunch = true;
-	populate_unlaunch_path_data_launcher(&unlaunch_path_data_transmittable);
+	switch(boot_to_launcher_no_cart_kind) {
+		case 1:
+			populate_unlaunch_path_data_launcher(&unlaunch_path_data_transmittable);
+			break;
+		case 2:
+			populate_unlaunch_path_data_filemenu(&unlaunch_path_data_transmittable);
+			break;
+		default:
+			break;
+	}
 
 	// Ensure nothing is queued
 	while(fifoCheckValue32(FIFO_USER_02))
@@ -1202,7 +1223,7 @@ int main(int argc, char **argv) {
 	if((!(curr_keys & KEY_B)) && (all_options_data.all_saved_data.autoboot || all_options_data.all_saved_data.boot_to_launcher_no_cart)) {
 		done = is_card_ready(false, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 		if((!done) && all_options_data.all_saved_data.boot_to_launcher_no_cart)
-			reboot_to_launcher(is_3ds);
+			reboot_to_launcher(is_3ds, all_options_data.all_saved_data.boot_to_launcher_no_cart);
 		if(!all_options_data.all_saved_data.autoboot)
 			done = false;
 	}
