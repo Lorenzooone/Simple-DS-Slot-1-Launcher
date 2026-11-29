@@ -46,6 +46,7 @@ struct launch_engine_data_t {
 	int redirectPowerButton;
 	int cartridge_read_type;
 	int remove_debugger_monitor;
+	int emulate_dsi_cart_read;
 } PACKED ALIGNED(4);
 
 __attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* launch_engine_data, uint32_t boot_type, char* boot_path, bool is_dsi_cart, bool is_3ds, bool is_on_debugger);

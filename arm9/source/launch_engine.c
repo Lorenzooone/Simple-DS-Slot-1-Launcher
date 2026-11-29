@@ -83,6 +83,7 @@ __attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* laun
 	load_data.hasDoubleRAM = isRAMDoubled() ? 1 : 0;
 	load_data.is3DS = is_3ds ? 1 : 0;
 	load_data.isOnDebugger = is_on_debugger ? 1 : 0;
+	load_data.emulateDSiCartRead = launch_engine_data->emulate_dsi_cart_read;
 	load_data.cardEngineLocation = ((load_data.copy_end + 3) >> 2) << 2;
 	load_data.cardEngineSize = chosen_cardengine_size;
 	for(size_t i = 0; i < 8; i++)

@@ -56,6 +56,7 @@
 #define DEFAULT_CARDENGINE 0
 #define DEFAULT_REDIRECTPOWERBUTTON 0
 #define DEFAULT_REMOVEDEBUGGERMONITOR 0
+#define DEFAULT_EMULATE_DSI_CART_READ 0
 
 #define DEFAULT_AUTOBOOT 1
 
@@ -89,6 +90,12 @@ struct all_saved_data_t_1_1 {
 struct all_saved_data_t_1_2 {
 	uint32_t version;
 	struct launch_engine_data_t_1_2 launch_engine_data;
+	int autoboot;
+} PACKED ALIGNED(4);
+
+struct all_saved_data_t_1_3 {
+	uint32_t version;
+	struct launch_engine_data_t_1_3 launch_engine_data;
 	int autoboot;
 } PACKED ALIGNED(4);
 
@@ -250,6 +257,7 @@ void reset_launch_engine_data_to_dsx(struct launch_engine_data_t* launch_engine_
 	launch_engine_data->redirectPowerButton = DEFAULT_REDIRECTPOWERBUTTON;
 	launch_engine_data->cartridge_read_type = DEFAULT_VALUE_GENERIC;
 	launch_engine_data->remove_debugger_monitor = DEFAULT_REMOVEDEBUGGERMONITOR;
+	launch_engine_data->emulate_dsi_cart_read = DEFAULT_EMULATE_DSI_CART_READ;
 }
 
 void reset_all_saved_data(struct all_saved_data_t* all_saved_data) {
@@ -267,6 +275,7 @@ void reset_all_saved_data(struct all_saved_data_t* all_saved_data) {
 	all_saved_data->launch_engine_data.redirectPowerButton = DEFAULT_REDIRECTPOWERBUTTON;
 	all_saved_data->launch_engine_data.cartridge_read_type = DEFAULT_VALUE_GENERIC;
 	all_saved_data->launch_engine_data.remove_debugger_monitor = DEFAULT_REMOVEDEBUGGERMONITOR;
+	all_saved_data->launch_engine_data.emulate_dsi_cart_read = DEFAULT_EMULATE_DSI_CART_READ;
 	all_saved_data->autoboot = DEFAULT_AUTOBOOT;
 }
 
@@ -279,54 +288,78 @@ void reset_all_options_data(struct all_options_data_t* all_options_data) {
 
 static void convert_saved_data_t0_t1_to_t1_1(struct all_saved_data_t_1_1* all_saved_data) {
 	all_saved_data_t_1_0 old_saved_data = *((all_saved_data_t_1_0*)all_saved_data);
-	all_saved_data->launch_engine_data.scfgUnlock = old_saved_data.launch_engine_data.scfgUnlock;
-	all_saved_data->launch_engine_data.sdaccess = old_saved_data.launch_engine_data.sdaccess;
-	all_saved_data->launch_engine_data.twlmode = old_saved_data.launch_engine_data.twlmode;
-	all_saved_data->launch_engine_data.twlclk = old_saved_data.launch_engine_data.twlclk;
-	all_saved_data->launch_engine_data.twlvram = old_saved_data.launch_engine_data.twlvram;
-	all_saved_data->launch_engine_data.twltouch = old_saved_data.launch_engine_data.twltouch;
-	all_saved_data->launch_engine_data.soundFreq = old_saved_data.launch_engine_data.soundFreq;
-	all_saved_data->launch_engine_data.runCardEngine = old_saved_data.launch_engine_data.runCardEngine;
-	all_saved_data->launch_engine_data.language = old_saved_data.launch_engine_data.language;
-	all_saved_data->launch_engine_data.sleepMode = DEFAULT_SLEEPMODE;
-	all_saved_data->autoboot = old_saved_data.autoboot;
-	all_saved_data->version = SAVED_VERSION;
+	all_saved_data_t_1_1* target_saved_data = (all_saved_data_t_1_1*)all_saved_data;
+	target_saved_data->launch_engine_data.scfgUnlock = old_saved_data.launch_engine_data.scfgUnlock;
+	target_saved_data->launch_engine_data.sdaccess = old_saved_data.launch_engine_data.sdaccess;
+	target_saved_data->launch_engine_data.twlmode = old_saved_data.launch_engine_data.twlmode;
+	target_saved_data->launch_engine_data.twlclk = old_saved_data.launch_engine_data.twlclk;
+	target_saved_data->launch_engine_data.twlvram = old_saved_data.launch_engine_data.twlvram;
+	target_saved_data->launch_engine_data.twltouch = old_saved_data.launch_engine_data.twltouch;
+	target_saved_data->launch_engine_data.soundFreq = old_saved_data.launch_engine_data.soundFreq;
+	target_saved_data->launch_engine_data.runCardEngine = old_saved_data.launch_engine_data.runCardEngine;
+	target_saved_data->launch_engine_data.language = old_saved_data.launch_engine_data.language;
+	target_saved_data->launch_engine_data.sleepMode = DEFAULT_SLEEPMODE;
+	target_saved_data->autoboot = old_saved_data.autoboot;
+	target_saved_data->version = SAVED_VERSION;
 }
 
 static void convert_saved_data_t1_1_to_t1_2(struct all_saved_data_t* all_saved_data) {
 	all_saved_data_t_1_1 old_saved_data = *((all_saved_data_t_1_1*)all_saved_data);
-	all_saved_data->launch_engine_data.scfgUnlock = old_saved_data.launch_engine_data.scfgUnlock;
-	all_saved_data->launch_engine_data.sdaccess = old_saved_data.launch_engine_data.sdaccess;
-	all_saved_data->launch_engine_data.twlmode = old_saved_data.launch_engine_data.twlmode;
-	all_saved_data->launch_engine_data.twlclk = old_saved_data.launch_engine_data.twlclk;
-	all_saved_data->launch_engine_data.twlvram = old_saved_data.launch_engine_data.twlvram;
-	all_saved_data->launch_engine_data.twltouch = old_saved_data.launch_engine_data.twltouch;
-	all_saved_data->launch_engine_data.soundFreq = old_saved_data.launch_engine_data.soundFreq;
-	all_saved_data->launch_engine_data.runCardEngine = DEFAULT_CARDENGINE;
-	all_saved_data->launch_engine_data.language = old_saved_data.launch_engine_data.language;
-	all_saved_data->launch_engine_data.sleepMode = old_saved_data.launch_engine_data.sleepMode;
-	all_saved_data->launch_engine_data.redirectPowerButton = DEFAULT_REDIRECTPOWERBUTTON;
-	all_saved_data->autoboot = old_saved_data.autoboot;
-	all_saved_data->version = SAVED_VERSION;
+	all_saved_data_t_1_2* target_saved_data = (all_saved_data_t_1_2*)all_saved_data;
+	target_saved_data->launch_engine_data.scfgUnlock = old_saved_data.launch_engine_data.scfgUnlock;
+	target_saved_data->launch_engine_data.sdaccess = old_saved_data.launch_engine_data.sdaccess;
+	target_saved_data->launch_engine_data.twlmode = old_saved_data.launch_engine_data.twlmode;
+	target_saved_data->launch_engine_data.twlclk = old_saved_data.launch_engine_data.twlclk;
+	target_saved_data->launch_engine_data.twlvram = old_saved_data.launch_engine_data.twlvram;
+	target_saved_data->launch_engine_data.twltouch = old_saved_data.launch_engine_data.twltouch;
+	target_saved_data->launch_engine_data.soundFreq = old_saved_data.launch_engine_data.soundFreq;
+	target_saved_data->launch_engine_data.runCardEngine = DEFAULT_CARDENGINE;
+	target_saved_data->launch_engine_data.language = old_saved_data.launch_engine_data.language;
+	target_saved_data->launch_engine_data.sleepMode = old_saved_data.launch_engine_data.sleepMode;
+	target_saved_data->launch_engine_data.redirectPowerButton = DEFAULT_REDIRECTPOWERBUTTON;
+	target_saved_data->autoboot = old_saved_data.autoboot;
+	target_saved_data->version = SAVED_VERSION;
 }
 
 static void convert_saved_data_t1_2_to_t1_3(struct all_saved_data_t* all_saved_data) {
 	all_saved_data_t_1_2 old_saved_data = *((all_saved_data_t_1_2*)all_saved_data);
-	all_saved_data->launch_engine_data.scfgUnlock = old_saved_data.launch_engine_data.scfgUnlock;
-	all_saved_data->launch_engine_data.sdaccess = old_saved_data.launch_engine_data.sdaccess;
-	all_saved_data->launch_engine_data.twlmode = old_saved_data.launch_engine_data.twlmode;
-	all_saved_data->launch_engine_data.twlclk = old_saved_data.launch_engine_data.twlclk;
-	all_saved_data->launch_engine_data.twlvram = old_saved_data.launch_engine_data.twlvram;
-	all_saved_data->launch_engine_data.twltouch = old_saved_data.launch_engine_data.twltouch;
-	all_saved_data->launch_engine_data.soundFreq = old_saved_data.launch_engine_data.soundFreq;
-	all_saved_data->launch_engine_data.runCardEngine = old_saved_data.launch_engine_data.runCardEngine;
-	all_saved_data->launch_engine_data.language = old_saved_data.launch_engine_data.language;
-	all_saved_data->launch_engine_data.sleepMode = old_saved_data.launch_engine_data.sleepMode;
-	all_saved_data->launch_engine_data.redirectPowerButton = old_saved_data.launch_engine_data.redirectPowerButton;
-	all_saved_data->autoboot = old_saved_data.autoboot;
-	all_saved_data->launch_engine_data.cartridge_read_type = DEFAULT_VALUE_GENERIC;
-	all_saved_data->launch_engine_data.remove_debugger_monitor = DEFAULT_REMOVEDEBUGGERMONITOR;
-	all_saved_data->version = SAVED_VERSION;
+	all_saved_data_t_1_3* target_saved_data = (all_saved_data_t_1_3*)all_saved_data;
+	target_saved_data->launch_engine_data.scfgUnlock = old_saved_data.launch_engine_data.scfgUnlock;
+	target_saved_data->launch_engine_data.sdaccess = old_saved_data.launch_engine_data.sdaccess;
+	target_saved_data->launch_engine_data.twlmode = old_saved_data.launch_engine_data.twlmode;
+	target_saved_data->launch_engine_data.twlclk = old_saved_data.launch_engine_data.twlclk;
+	target_saved_data->launch_engine_data.twlvram = old_saved_data.launch_engine_data.twlvram;
+	target_saved_data->launch_engine_data.twltouch = old_saved_data.launch_engine_data.twltouch;
+	target_saved_data->launch_engine_data.soundFreq = old_saved_data.launch_engine_data.soundFreq;
+	target_saved_data->launch_engine_data.runCardEngine = old_saved_data.launch_engine_data.runCardEngine;
+	target_saved_data->launch_engine_data.language = old_saved_data.launch_engine_data.language;
+	target_saved_data->launch_engine_data.sleepMode = old_saved_data.launch_engine_data.sleepMode;
+	target_saved_data->launch_engine_data.redirectPowerButton = old_saved_data.launch_engine_data.redirectPowerButton;
+	target_saved_data->autoboot = old_saved_data.autoboot;
+	target_saved_data->launch_engine_data.cartridge_read_type = DEFAULT_VALUE_GENERIC;
+	target_saved_data->launch_engine_data.remove_debugger_monitor = DEFAULT_REMOVEDEBUGGERMONITOR;
+	target_saved_data->version = SAVED_VERSION;
+}
+
+static void convert_saved_data_t1_3_to_t1_4(struct all_saved_data_t* all_saved_data) {
+	all_saved_data_t_1_3 old_saved_data = *((all_saved_data_t_1_3*)all_saved_data);
+	all_saved_data_t* target_saved_data = (all_saved_data_t*)all_saved_data;
+	target_saved_data->launch_engine_data.scfgUnlock = old_saved_data.launch_engine_data.scfgUnlock;
+	target_saved_data->launch_engine_data.sdaccess = old_saved_data.launch_engine_data.sdaccess;
+	target_saved_data->launch_engine_data.twlmode = old_saved_data.launch_engine_data.twlmode;
+	target_saved_data->launch_engine_data.twlclk = old_saved_data.launch_engine_data.twlclk;
+	target_saved_data->launch_engine_data.twlvram = old_saved_data.launch_engine_data.twlvram;
+	target_saved_data->launch_engine_data.twltouch = old_saved_data.launch_engine_data.twltouch;
+	target_saved_data->launch_engine_data.soundFreq = old_saved_data.launch_engine_data.soundFreq;
+	target_saved_data->launch_engine_data.runCardEngine = old_saved_data.launch_engine_data.runCardEngine;
+	target_saved_data->launch_engine_data.language = old_saved_data.launch_engine_data.language;
+	target_saved_data->launch_engine_data.sleepMode = old_saved_data.launch_engine_data.sleepMode;
+	target_saved_data->launch_engine_data.redirectPowerButton = old_saved_data.launch_engine_data.redirectPowerButton;
+	target_saved_data->autoboot = old_saved_data.autoboot;
+	target_saved_data->launch_engine_data.cartridge_read_type = old_saved_data.launch_engine_data.cartridge_read_type;
+	target_saved_data->launch_engine_data.remove_debugger_monitor = old_saved_data.launch_engine_data.remove_debugger_monitor;
+	target_saved_data->launch_engine_data.emulate_dsi_cart_read = DEFAULT_EMULATE_DSI_CART_READ;
+	target_saved_data->version = SAVED_VERSION;
 }
 
 void rek_mkdir(char *path) {
@@ -426,6 +459,7 @@ static void setup_defaults(struct launch_engine_data_t* launch_engine_data, bool
 		launch_engine_data->twlvram = 0;
 		launch_engine_data->twltouch = 0;
 		launch_engine_data->soundFreq = 0;
+		launch_engine_data->emulate_dsi_cart_read = 0;
 		return;
 	}
 
@@ -473,17 +507,17 @@ static bool is_read_header_right() {
 	return ndsHeader.ndshdr.headerCRC16 == swiCRC16(0xFFFF, (void*)&ndsHeader.ndshdr, 0x15E);
 }
 
-static void cartridge_read_header_data_total() {
-	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false, false);
+static void cartridge_read_header_data_total(bool emulateDSi) {
+	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false, emulateDSi);
 	if(is_read_header_right())
 		return;
 	cart_reset();
-	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false, false);
+	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false, emulateDSi);
 }
 
-bool is_card_ready(bool do_read) {
+bool is_card_ready(bool do_read, bool emulateDSi) {
 	if(do_read)
-		cartridge_read_header_data_total();
+		cartridge_read_header_data_total(emulateDSi);
 	bool is_ready = is_read_header_right();
 	if(!is_ready)
 		return is_ready;
@@ -687,7 +721,7 @@ static bool read_data_from_path(const char* filepath, struct all_options_data_t*
 
 	if(read_data != sizeof(struct all_saved_data_t)) {
 		// Try reading v1 data regardless...
-		if((read_data != sizeof(struct all_saved_data_t_1_0)) && (read_data != sizeof(struct all_saved_data_t_1_1)) && (read_data != sizeof(struct all_saved_data_t_1_2))) {
+		if((read_data != sizeof(struct all_saved_data_t_1_0)) && (read_data != sizeof(struct all_saved_data_t_1_1)) && (read_data != sizeof(struct all_saved_data_t_1_2))  && (read_data != sizeof(struct all_saved_data_t_1_3))) {
 			reset_all_options_data(all_options_data);
 			return false;
 		}
@@ -703,8 +737,10 @@ static bool read_data_from_path(const char* filepath, struct all_options_data_t*
 			convert_saved_data_t0_t1_to_t1_1((struct all_saved_data_t_1_1*)&all_options_data->all_saved_data);
 		if(main_and_sub_version <= OLD_LAUNCH_ENGINE_DATA_V1_1)
 			convert_saved_data_t1_1_to_t1_2(&all_options_data->all_saved_data);
-		if(main_and_sub_version <= OLD_LAUNCH_ENGINE_DATA_V1_2) {
+		if(main_and_sub_version <= OLD_LAUNCH_ENGINE_DATA_V1_2)
 			convert_saved_data_t1_2_to_t1_3(&all_options_data->all_saved_data);
+		if(main_and_sub_version <= OLD_LAUNCH_ENGINE_DATA_V1_3) {
+			convert_saved_data_t1_3_to_t1_4(&all_options_data->all_saved_data);
 			converted_to_latest = true;
 		}
 
@@ -737,7 +773,7 @@ static void fix_data_bool_val(int* value) {
 
 static void input_processing(u32 curr_keys, struct all_options_data_t* all_options_data, bool has_sd_access, bool has_nand_access, std::string &base_title_nand_path) {
 	if((curr_keys & KEY_X) || (curr_keys & KEY_Y) || (curr_keys & KEY_L) || (curr_keys & KEY_R))
-		cartridge_read_header_data_total();
+		cartridge_read_header_data_total(all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 
 	size_t size_settings = 0;
 	int **settings_options = get_settings_options(&size_settings);
@@ -992,10 +1028,10 @@ int main(int argc, char **argv) {
 	if(has_been_booted_from_unlaunch(is_3ds))
 		cart_reset();
 
-	cartridge_read_header_data_total();
+	cartridge_read_header_data_total(all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 
 	if((!(curr_keys & KEY_B)) && all_options_data.all_saved_data.autoboot)
-		done = is_card_ready(false);
+		done = is_card_ready(false, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 
 	if(done) {
 		const auto& gameCode = ndsHeader.ndshdr.gameCode;
@@ -1022,7 +1058,7 @@ int main(int argc, char **argv) {
 		print_data(devunit_type, &all_options_data, has_sd_access || has_nand_access, is_3ds);
 
 		if(curr_keys & KEY_START) {
-			done = is_card_ready(true);
+			done = is_card_ready(true, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 		}
 	}
 

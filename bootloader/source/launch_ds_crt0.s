@@ -12,6 +12,7 @@
 	.global soundFreq
 	.global runCardEngine
 	.global sleepMode
+	.global emulateDSiCartRead
 @---------------------------------------------------------------------------------
 	.align	4
 	.arm
@@ -57,6 +58,8 @@ isRAMDoubled:
 isOn3DS:
 	.word	0x00000000
 isOnDebugger:
+	.word	0x00000000
+emulateDSiCartRead:
 	.word	0x00000000
 cardEngineLocation:
 	.word	0x00000000

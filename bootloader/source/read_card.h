@@ -33,7 +33,7 @@
 
 int cardInit (sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_dsi, bool strict_error_checking, int* cartridgeType);
 
-void cardReadDirect (u32 src, u8* dest, size_t size);
+void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi);
 
 #endif // READ_CARD_H
 

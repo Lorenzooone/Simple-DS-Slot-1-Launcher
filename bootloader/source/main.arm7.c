@@ -795,7 +795,7 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 	u32 errorCode;
 	
 	// Init card
-	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, false, false, true, (int*)&bootloader_data->cartridgeType);
+	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, false, bootloader_data->emulateDSiCartRead, true, (int*)&bootloader_data->cartridgeType);
 	// Try salvaging it...
 	if(errorCode) {
 		int num_iters_to_try = 2;
@@ -813,7 +813,7 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 				while(((keys & mask_allowed) == mask_allowed))
 					keys = (REG_KEYINPUT) | ((*(vuint16*)0x04000136) << 16);
 			}
-			errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, true, false, false, (int*)&bootloader_data->cartridgeType);
+			errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, true, bootloader_data->emulateDSiCartRead, false, (int*)&bootloader_data->cartridgeType);
 			if(num_iters_to_try != 100)
 				num_iters_to_try -= 1;
 		} while((num_iters_to_try > 0) && errorCode);
@@ -827,8 +827,8 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 	if(bootloader_data->cartridgeType == CARTRIDGETYPE_EMULATED)
 		((sNDSHeaderExt*)dsiHeaderTemp)->cardControl13 &= ~(CARD_SEC_CMD | CARD_SEC_EN | CARD_SEC_DAT | CARD_SEC_SEED);
 
-	cardReadDirect(dsiHeaderTemp->ndshdr.arm9romOffset, (u8*)dsiHeaderTemp->ndshdr.arm9destination, dsiHeaderTemp->ndshdr.arm9binarySize);
-	cardReadDirect(dsiHeaderTemp->ndshdr.arm7romOffset, (u8*)dsiHeaderTemp->ndshdr.arm7destination, dsiHeaderTemp->ndshdr.arm7binarySize);
+	cardReadDirect(dsiHeaderTemp->ndshdr.arm9romOffset, (u8*)dsiHeaderTemp->ndshdr.arm9destination, dsiHeaderTemp->ndshdr.arm9binarySize, bootloader_data->emulateDSiCartRead);
+	cardReadDirect(dsiHeaderTemp->ndshdr.arm7romOffset, (u8*)dsiHeaderTemp->ndshdr.arm7destination, dsiHeaderTemp->ndshdr.arm7binarySize, bootloader_data->emulateDSiCartRead);
 
 	//insert_arm9_payload();
 	//insert_arm7_payload();
@@ -1098,9 +1098,9 @@ void arm7_main (void) {
 
 	if (dsiModeConfirmed) {
 		if (dsiHeaderTemp->arm9ibinarySize > 0)
-			cardReadDirect((u32)dsiHeaderTemp->arm9iromOffset, (u8*)dsiHeaderTemp->arm9idestination, dsiHeaderTemp->arm9ibinarySize);
+			cardReadDirect((u32)dsiHeaderTemp->arm9iromOffset, (u8*)dsiHeaderTemp->arm9idestination, dsiHeaderTemp->arm9ibinarySize, bootloader_data->emulateDSiCartRead);
 		if (dsiHeaderTemp->arm7ibinarySize > 0)
-			cardReadDirect((u32)dsiHeaderTemp->arm7iromOffset, (u8*)dsiHeaderTemp->arm7idestination, dsiHeaderTemp->arm7ibinarySize);
+			cardReadDirect((u32)dsiHeaderTemp->arm7iromOffset, (u8*)dsiHeaderTemp->arm7idestination, dsiHeaderTemp->arm7ibinarySize, bootloader_data->emulateDSiCartRead);
 
 		sNDSHeaderExt* detailed_header = (sNDSHeaderExt*)dsiHeaderTemp;
 

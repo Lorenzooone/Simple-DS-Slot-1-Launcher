@@ -205,7 +205,7 @@ static void slot_reset_shared() {
 	while(REG_ROMCTRL&CARD_BUSY);
 }
 
-void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType) {
+void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emulate_dsi) {
 	if (twlBlowfish || (!ROMsupportsDsiMode(ndsHeader))) return;
 
 	// Used for dumping the DSi arm9i/7i binaries
@@ -686,7 +686,7 @@ static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emu
 	// For now, stop if not on DSi...
 	// Dumpers can call cardReadDirect, which will switch if needed...
 	if(isDSiMode()) {
-		switchToTwlBlowfish(ndsHeader, cartridgeType);
+		switchToTwlBlowfish(ndsHeader, cartridgeType, emulate_dsi);
 		if((*cartridgeType) == CARTRIDGETYPE_EMULATED)
 			cardParamCommand (CARD_CMD_DATA_MODE, 0, CARD_ACTIVATE, NULL, 0);
 	}
@@ -838,14 +838,14 @@ int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_
 	return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType);
 }
 
-void cardReadBlock(u32 src, u8* dest)
+void cardReadBlock(u32 src, u8* dest, bool emulate_dsi)
 {
 	uint32_t tmp_dest[0x200 / sizeof(uint32_t)];
 	sNDSHeaderExt* ndsHeader = (sNDSHeaderExt*)headerData;
 
 	if (src >= ndsHeader->romSize) {
 		int useless = 0;
-		switchToTwlBlowfish(ndsHeader, &useless);
+		switchToTwlBlowfish(ndsHeader, &useless, emulate_dsi);
 	}
 
 	if (src >= 0 && src < 0x1000) {
@@ -876,12 +876,12 @@ void cardReadBlock(u32 src, u8* dest)
 	tonccpy(dest, tmp_dest, 0x200);
 }
 
-void cardReadDirect (u32 src, u8* dest, size_t size) {
+void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi) {
 	if(size == 0)
 		return;
 
 	// Make it sure it's properly aligned
-	cardReadBlock(src, dest);
+	cardReadBlock(src, dest, emulate_dsi);
 	size_t offset_read_size = ((src + 0x200) & (~0x1FF)) - src;
 	if(size <= offset_read_size)
 		return;
@@ -890,6 +890,6 @@ void cardReadDirect (u32 src, u8* dest, size_t size) {
 	dest += offset_read_size;
 
 	for(int i = 0; i < ((size + 0x200 - 1) / 0x200); i++)
-		cardReadBlock(src + (i * 0x200), dest + (i * 0x200));
+		cardReadBlock(src + (i * 0x200), dest + (i * 0x200), emulate_dsi);
 }
 
