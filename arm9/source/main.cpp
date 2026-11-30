@@ -118,7 +118,7 @@ struct all_options_data_t {
 	int cursor_index;
 };
 
-tDSiHeader ndsHeader;
+alignas(32) tDSiHeader ndsHeader;
 unlaunch_path_data_s unlaunch_path_data_transmittable;
 
 struct all_options_data_t all_options_data;
