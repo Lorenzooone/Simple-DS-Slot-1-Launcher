@@ -1215,7 +1215,10 @@ int main(int argc, char **argv) {
 	if((!isDSiMode()) || is_3ds)
 		all_options_data.all_saved_data.boot_to_launcher_no_cart = 0;
 
-	if(has_been_booted_from_unlaunch(is_3ds))
+	//if(has_been_booted_from_unlaunch(is_3ds))
+	// The reality is that there is no control over how the cartridge
+	// was previously read, so just reset...
+	if(isDSiMode())
 		cart_reset();
 
 	cartridge_read_header_data_total(all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
