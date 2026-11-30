@@ -9,7 +9,7 @@
 typedef struct {
 	bool should_do_unlaunch;
 	size_t path_size;
-	uint8_t path[MAX_UNLAUNCH_PATH_SIZE];
+	uint8_t path[MAX_UNLAUNCH_PATH_SIZE + 1];
 } unlaunch_path_data_s;
 
 uint8_t* getSDResetData();

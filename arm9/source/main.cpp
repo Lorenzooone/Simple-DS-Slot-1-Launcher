@@ -69,6 +69,14 @@
 
 #define FILENAME_APP_DATA "sd:/_nds/s1l1_data.bin"
 #define FILENAME_NAND_APP_DATA_APPEND "data/private_hb.sav"
+#define UNLAUNCH_CUSTOM_FILENAME_REBOOT_PATH "sd:/_nds/s1l1_unlaunch_custom_reboot_path.txt"
+
+enum reboot_launcher_kind {
+	REBOOT_LAUNCHER_KIND_LAUNCHER = 1,
+	REBOOT_LAUNCHER_KIND_UNLAUNCH_MENU = 2,
+	REBOOT_LAUNCHER_KIND_UNLAUNCH_HIYA = 3,
+	REBOOT_LAUNCHER_KIND_UNLAUNCH_CUSTOM = 4,
+};
 
 uint8_t unlaunch_first_bytes_check[] = {0x99, 0xD5, 0x20, 0x5F, 0x57, 0x44, 0xF5, 0xB9};
 
@@ -983,7 +991,7 @@ static void read_hwinfo_launcher_data(char* string_to_check_for) {
 
 
 static void populate_path_launcher_initial(unlaunch_path_data_s* unlaunch_path_data, const char* string_to_check_for) {
-	memset(unlaunch_path_data->path, 0, MAX_UNLAUNCH_PATH_SIZE);
+	memset(unlaunch_path_data->path, 0, MAX_UNLAUNCH_PATH_SIZE + 1);
 	unlaunch_path_data->path_size = 0;
 
 	const char base_path[] = "nand:/title/00030017/";
@@ -1093,16 +1101,102 @@ static void populate_unlaunch_path_data_launcher(unlaunch_path_data_s* unlaunch_
 	unlaunch_path_data->should_do_unlaunch = false;
 }
 
-static void populate_unlaunch_path_data_filemenu(unlaunch_path_data_s* unlaunch_path_data) {
+static void populate_unlaunch_check_option(unlaunch_path_data_s* unlaunch_path_data, const char* in_path) {
 	if(!unlaunch_path_data->should_do_unlaunch)
 		return;
 
-	memset(unlaunch_path_data->path, 0, MAX_UNLAUNCH_PATH_SIZE);
-	unlaunch_path_data->path_size = 0;
+	size_t str_size = strnlen(in_path, MAX_UNLAUNCH_PATH_SIZE + 1);
 
-	const char base_path[] = "menu:";
-	memcpy(unlaunch_path_data->path, base_path, strlen(base_path));
-	unlaunch_path_data->path_size = strlen(base_path);
+	if((str_size == 0) || (str_size == (MAX_UNLAUNCH_PATH_SIZE + 1))) {
+		unlaunch_path_data->should_do_unlaunch = false; // Error out if path issue...
+		return;
+	}
+
+	memset(unlaunch_path_data->path, 0, MAX_UNLAUNCH_PATH_SIZE + 1);
+	memcpy(unlaunch_path_data->path, in_path, str_size);
+
+	for(size_t i = 0; i < str_size; i++)
+		if((unlaunch_path_data->path[i] == '\n') || (unlaunch_path_data->path[i] == '\r'))
+			unlaunch_path_data->path[i] = '\0';
+
+	unlaunch_path_data->path_size = strlen((const char*)unlaunch_path_data->path);
+
+	if(unlaunch_path_data->path_size == 0) {
+		unlaunch_path_data->should_do_unlaunch = false; // Error out if path issue...
+		return;
+	}
+
+	if(strcmp((const char*)unlaunch_path_data->path, "cart:") == 0) // Allowed
+		return;
+	if(strcmp((const char*)unlaunch_path_data->path, "menu:") == 0) // Allowed
+		return;
+	if(strcmp((const char*)unlaunch_path_data->path, "sett:") == 0) // Allowed
+		return;
+	if(strcmp((const char*)unlaunch_path_data->path, "wifi:") == 0) // Allowed
+		return;
+
+	if(strncmp((const char*)unlaunch_path_data->path, "nand:/", strlen("nand:/")) == 0) {
+		if((!nandInit(true)) || (access("nand:/", F_OK) != 0)) {
+			unlaunch_path_data->should_do_unlaunch = false; // Error out if issue accessing NAND...
+			return;
+		}
+	}
+
+	if(strncmp((const char*)unlaunch_path_data->path, "sd:/", strlen("sd:/")) == 0) {
+		if((!fatInitDefault()) || (access("sd:/", F_OK) != 0)) {
+			unlaunch_path_data->should_do_unlaunch = false; // Error out if issue accessing NAND...
+			return;
+		}
+	}
+
+	if(access((const char*)unlaunch_path_data->path, F_OK) != 0) {
+		unlaunch_path_data->should_do_unlaunch = false; // Error out if file issue...
+		return;
+	}
+}
+
+static void populate_unlaunch_path_data_filemenu(unlaunch_path_data_s* unlaunch_path_data) {
+	populate_unlaunch_check_option(unlaunch_path_data, "menu:");
+}
+
+static void populate_unlaunch_path_data_hiya(unlaunch_path_data_s* unlaunch_path_data) {
+	populate_unlaunch_check_option(unlaunch_path_data, "sd:/hiya.dsi");
+}
+
+static void populate_unlaunch_path_data_custom(unlaunch_path_data_s* unlaunch_path_data) {
+	if(!unlaunch_path_data->should_do_unlaunch)
+		return;
+
+	if((!fatInitDefault()) || (access("sd:/", F_OK) != 0) || (access(UNLAUNCH_CUSTOM_FILENAME_REBOOT_PATH, F_OK) != 0)) {
+		unlaunch_path_data->should_do_unlaunch = false; // Error out if no file access...
+		return;
+	}
+
+	FILE* file_read = fopen(UNLAUNCH_CUSTOM_FILENAME_REBOOT_PATH, "rb");
+
+	if(!file_read) {
+		unlaunch_path_data->should_do_unlaunch = false; // Error out if file issue...
+		return;
+	}
+
+	uint8_t tmp_path[MAX_UNLAUNCH_PATH_SIZE + 2];
+	memset(tmp_path, 0, MAX_UNLAUNCH_PATH_SIZE + 2);
+	size_t read_size = fread(tmp_path, 1, MAX_UNLAUNCH_PATH_SIZE + 2, file_read);
+
+	if(ferror(file_read)) {
+		fclose(file_read);
+		unlaunch_path_data->should_do_unlaunch = false; // Error out if file reading issue...
+		return;
+	}
+
+	fclose(file_read);
+
+	if((read_size == 0) || (read_size > MAX_UNLAUNCH_PATH_SIZE)) {
+		unlaunch_path_data->should_do_unlaunch = false; // Error out if path issue...
+		return;
+	}
+
+	populate_unlaunch_check_option(unlaunch_path_data, (const char*)tmp_path);
 }
 
 static void reboot_to_launcher(bool is_3ds, int boot_to_launcher_no_cart_kind) {
@@ -1110,22 +1204,31 @@ static void reboot_to_launcher(bool is_3ds, int boot_to_launcher_no_cart_kind) {
 	if(isDSiMode() && (!is_3ds))
 		unlaunch_path_data_transmittable.should_do_unlaunch = true;
 	switch(boot_to_launcher_no_cart_kind) {
-		case 1:
+		case REBOOT_LAUNCHER_KIND_LAUNCHER:
 			populate_unlaunch_path_data_launcher(&unlaunch_path_data_transmittable);
 			break;
-		case 2:
+		case REBOOT_LAUNCHER_KIND_UNLAUNCH_MENU:
 			populate_unlaunch_path_data_filemenu(&unlaunch_path_data_transmittable);
+			break;
+		case REBOOT_LAUNCHER_KIND_UNLAUNCH_HIYA:
+			populate_unlaunch_path_data_hiya(&unlaunch_path_data_transmittable);
+			break;
+		case REBOOT_LAUNCHER_KIND_UNLAUNCH_CUSTOM:
+			populate_unlaunch_path_data_custom(&unlaunch_path_data_transmittable);
 			break;
 		default:
 			break;
 	}
+
+	//if(unlaunch_path_data_transmittable.should_do_unlaunch)
+	//	wait_vblanks(10);
 
 	// Ensure nothing is queued
 	while(fifoCheckValue32(FIFO_USER_02))
 		fifoGetValue32(FIFO_USER_02);
 
 	// Ensure the data is properly accessible
-	DC_InvalidateAll();
+	DC_FlushAll();
 	// Enqueue the data to the ARM7.
 	fifoSendValue32(FIFO_USER_03, (uintptr_t)&unlaunch_path_data_transmittable);
 	// Enqueue a reboot to launcher...
