@@ -75,10 +75,12 @@
 #define UNLAUNCH_CUSTOM_FILENAME_REBOOT_PATH "sd:/_nds/s1l1_unlaunch_custom_reboot_path.txt"
 
 enum reboot_launcher_kind {
+	REBOOT_LAUNCHER_KIND_DO_NOTHING = 0,
 	REBOOT_LAUNCHER_KIND_LAUNCHER = 1,
 	REBOOT_LAUNCHER_KIND_UNLAUNCH_MENU = 2,
 	REBOOT_LAUNCHER_KIND_UNLAUNCH_HIYA = 3,
 	REBOOT_LAUNCHER_KIND_UNLAUNCH_CUSTOM = 4,
+	REBOOT_LAUNCHER_KIND_NUM_OPTIONS
 };
 
 uint8_t unlaunch_first_bytes_check[] = {0x99, 0xD5, 0x20, 0x5F, 0x57, 0x44, 0xF5, 0xB9};
@@ -118,6 +120,8 @@ struct all_options_data_t {
 	struct all_saved_data_t all_saved_data;
 	int reset_to_defaults;
 	int save_to_filepath;
+	int manual_boot_to_launcher;
+
 	int cursor_index;
 	size_t cursor_start_pos;
 };
@@ -240,6 +244,19 @@ const option_menu_data_t cartridge_read_emulation_option_menu_data = {
 	.debugger_specific = false
 };
 
+// Technically usable on 3DS, but super slow and... Why would you?
+const option_menu_data_t no_cart_auto_reboot_option_menu_data = {
+	.setting_ptr = &all_options_data.all_saved_data.boot_to_launcher_no_cart,
+	.ds_usable = false, .dsi_usable = true, ._3ds_usable = false,
+	.debugger_specific = false
+};
+
+const option_menu_data_t manual_reboot_option_menu_data = {
+	.setting_ptr = &all_options_data.manual_boot_to_launcher,
+	.ds_usable = false, .dsi_usable = true, ._3ds_usable = true,
+	.debugger_specific = false
+};
+
 const option_menu_data_t* settings_list[] = {
 	&twlmode_option_menu_data,
 	&twlclk_option_menu_data,
@@ -256,7 +273,9 @@ const option_menu_data_t* settings_list[] = {
 	&redirectPowerButton_option_menu_data,
 	&runCardEngineISNE_option_menu_data,
 	&cartridge_read_type_option_menu_data,
+	&no_cart_auto_reboot_option_menu_data,
 	&save_to_filepath_option_menu_data,
+	&manual_reboot_option_menu_data,
 	&reset_to_defaults_option_menu_data
 };
 
@@ -270,6 +289,10 @@ size_t num_available_settings;
 #define NUM_LANGUAGES_DS 7
 #define NUM_LANGUAGES_STRINGS (NUM_LANGUAGES_DS + 1)
 const char* languages_strings[NUM_LANGUAGES_STRINGS] = {"Default", "Japanese", "English", "French", "German", "Italian", "Spanish", "Chinese"};
+
+const char* reboot_options_strings[REBOOT_LAUNCHER_KIND_NUM_OPTIONS] = {"Do Nothing", "To Launcher", "To Unlaunch", "To HiyaCFW", "To Custom"};
+
+static void reboot_to_launcher(bool is_3ds, int boot_to_launcher_no_cart_kind);
 
 void reset_launch_engine_data_to_dsx(struct launch_engine_data_t* launch_engine_data, bool to_ds) {
 	launch_engine_data->twlmode = to_ds ? DEFAULT_TWLMODE_DS : DEFAULT_TWLMODE_DSI;
@@ -311,6 +334,7 @@ void reset_all_options_data(struct all_options_data_t* all_options_data) {
 	reset_all_saved_data(&all_options_data->all_saved_data);
 	all_options_data->save_to_filepath = 0;
 	all_options_data->reset_to_defaults = DEFAULT_VALUE_GENERIC;
+	all_options_data->manual_boot_to_launcher = REBOOT_LAUNCHER_KIND_LAUNCHER;
 	all_options_data->cursor_index = 0;
 	all_options_data->cursor_start_pos = 0;
 }
@@ -390,6 +414,12 @@ static void convert_saved_data_t1_3_to_t1_4(struct all_saved_data_t* all_saved_d
 	target_saved_data->launch_engine_data.emulate_dsi_cart_read = DEFAULT_EMULATE_DSI_CART_READ;
 	target_saved_data->boot_to_launcher_no_cart = DEFAULT_BOOT_TO_LAUNCHER_NO_CART;
 	target_saved_data->version = SAVED_VERSION;
+}
+
+static enum reboot_launcher_kind get_max_reboot_launcher_kind(bool is_3ds) {
+	if(is_3ds)
+		return REBOOT_LAUNCHER_KIND_LAUNCHER;
+	return (enum reboot_launcher_kind)(REBOOT_LAUNCHER_KIND_NUM_OPTIONS - 1);
 }
 
 void rek_mkdir(char *path) {
@@ -665,6 +695,21 @@ static void print_language_to_console(int* language_selected) {
 	PRINT_FUNCTION(languages_strings[(*language_selected) + 1]);
 }
 
+static void print_reboot_option_to_console(int* option_selected, bool is_manual) {
+	if(((*option_selected) < 0) || ((*option_selected) >= REBOOT_LAUNCHER_KIND_NUM_OPTIONS))
+		*option_selected = REBOOT_LAUNCHER_KIND_DO_NOTHING;
+	if(!is_manual) {
+		if((*option_selected) == REBOOT_LAUNCHER_KIND_DO_NOTHING)
+			PRINT_FUNCTION("No Cart Boot:");
+		else
+			PRINT_FUNCTION("No Cart Boot: Go");
+	}
+	else
+		PRINT_FUNCTION("Press A:  Reboot");
+	update_console_x_pos();
+	PRINT_FUNCTION(reboot_options_strings[*option_selected]);
+}
+
 void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_data, bool can_save, bool is_3ds) {
 	swiWaitForVBlank();
 	consoleClear();
@@ -768,6 +813,10 @@ void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_da
 			print_setting_option(*settings_options[option_pos], "Reset Settings", "to DS mode", "to DSi mode", "to Default");
 		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read))
 			print_setting_option_default(*settings_options[option_pos], "Cartridge Read", "Emulate DS", "Emulate DSi");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.boot_to_launcher_no_cart))
+			print_reboot_option_to_console(settings_options[option_pos], false);
+		else if(settings_options[option_pos] == (&all_options_data->manual_boot_to_launcher))
+			print_reboot_option_to_console(settings_options[option_pos], true);
 		if(((size_t)all_options_data->cursor_index) == option_pos)
 			PRINT_FUNCTION(">");
 	}
@@ -850,7 +899,17 @@ static void fix_data_bool_val(int* value) {
 		*value = 0;
 }
 
-static void input_processing(u32 curr_keys, struct all_options_data_t* all_options_data, bool has_sd_access, bool has_nand_access, std::string &base_title_nand_path) {
+static void fix_data_reboot_val(int* value, bool is_3ds, bool allow_zero) {
+	int min = 0;
+	if(!allow_zero)
+		min = 1;
+	if((*value) < min)
+		*value = get_max_reboot_launcher_kind(is_3ds);
+	if((*value) > get_max_reboot_launcher_kind(is_3ds))
+		*value = min;
+}
+
+static void input_processing(u32 curr_keys, struct all_options_data_t* all_options_data, bool has_sd_access, bool has_nand_access, bool is_3ds, std::string &base_title_nand_path) {
 	if((curr_keys & KEY_X) || (curr_keys & KEY_Y) || (curr_keys & KEY_L) || (curr_keys & KEY_R))
 		cartridge_read_header_data_total(all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 
@@ -869,8 +928,13 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 	if(((size_t)all_options_data->cursor_index) >= size_settings)
 		all_options_data->cursor_index = 0;
 
-	if(((size_t)all_options_data->cursor_index) <= all_options_data->cursor_start_pos)
+	// Handle scrolling menu here...
+	if(((size_t)all_options_data->cursor_index) <= all_options_data->cursor_start_pos) {
 		all_options_data->cursor_start_pos = all_options_data->cursor_index;
+		// Handle case of going up and reaching the top.
+		if(all_options_data->cursor_start_pos == 1)
+			all_options_data->cursor_start_pos = 0;
+	}
 	if(((size_t)all_options_data->cursor_index) >= (all_options_data->cursor_start_pos + displayable_settings))
 		all_options_data->cursor_start_pos = all_options_data->cursor_index - (displayable_settings - 1);
 	// Since this can change how many options can be displayed, do it twice...
@@ -914,6 +978,10 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 			fix_data_bool_val(settings_options[i]);
 		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read))
 			fix_data_bool_val(settings_options[i]);
+		else if(settings_options[i] == (&all_options_data->all_saved_data.boot_to_launcher_no_cart))
+			fix_data_reboot_val(settings_options[i], is_3ds, true);
+		else if(settings_options[i] == (&all_options_data->manual_boot_to_launcher))
+			fix_data_reboot_val(settings_options[i], is_3ds, false);
 	}
 	if((curr_keys & KEY_LEFT) || (curr_keys & KEY_RIGHT)) {
 		int i = all_options_data->cursor_index;
@@ -959,6 +1027,14 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 				reset_launch_engine_data_to_dsx(&all_options_data->all_saved_data.launch_engine_data, false);
 			else
 				reset_all_saved_data(&all_options_data->all_saved_data);
+			all_options_data->manual_boot_to_launcher = REBOOT_LAUNCHER_KIND_LAUNCHER;
+		}
+		if(settings_options[i] == (&all_options_data->manual_boot_to_launcher)) {
+			// Undo generic "to the right" from general code above
+			all_options_data->manual_boot_to_launcher -= 1;
+			if(all_options_data->manual_boot_to_launcher == 0)
+				all_options_data->manual_boot_to_launcher = get_max_reboot_launcher_kind(is_3ds);
+			reboot_to_launcher(is_3ds, all_options_data->manual_boot_to_launcher);
 		}
 	}
 
@@ -1399,6 +1475,8 @@ int main(int argc, char **argv) {
 
 	sysSetCardOwner(BUS_OWNER_ARM9);
 
+	// Just disable auto reboot to launcher on 3DS as well for now...
+	// May want to remove the 3DS from the check in the future.
 	if((!isDSiMode()) || is_3ds)
 		all_options_data.all_saved_data.boot_to_launcher_no_cart = 0;
 
@@ -1433,13 +1511,20 @@ int main(int argc, char **argv) {
 		print_data(devunit_type, &all_options_data, has_sd_access || has_nand_access, is_3ds);
 	}
 	while(!done) {
+		const int repeatable_input_check = 12; // Wait for roughly 200 ms...
+		int waits = repeatable_input_check;
 		do {
 			swiWaitForVBlank();
 			scanKeys();
 			curr_keys = keysDown();
+			waits -= 1;
+			if(waits <= 0) {
+				curr_keys |= keysHeld() & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN);
+				waits = repeatable_input_check;
+			}
 		} while(!(curr_keys & ( KEY_X | KEY_Y | KEY_R | KEY_L | KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_A | KEY_START)));
 
-		input_processing(curr_keys, &all_options_data, has_sd_access, has_nand_access, base_title_nand_path);
+		input_processing(curr_keys, &all_options_data, has_sd_access, has_nand_access, is_3ds, base_title_nand_path);
 		print_data(devunit_type, &all_options_data, has_sd_access || has_nand_access, is_3ds);
 
 		if(curr_keys & KEY_START) {
