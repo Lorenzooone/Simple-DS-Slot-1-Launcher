@@ -231,6 +231,15 @@ const option_menu_data_t cartridge_read_type_option_menu_data = {
 	.debugger_specific = true
 };
 
+// Technically usable on DS, but it can create issues as some cartridges
+// may expect to be on a DSi (e.g. WRFUxxed DSPico using WRFU,
+// which crashes on DS)...
+const option_menu_data_t cartridge_read_emulation_option_menu_data = {
+	.setting_ptr = &all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read,
+	.ds_usable = false, .dsi_usable = true, ._3ds_usable = true,
+	.debugger_specific = false
+};
+
 const option_menu_data_t* settings_list[] = {
 	&twlmode_option_menu_data,
 	&twlclk_option_menu_data,
@@ -243,6 +252,7 @@ const option_menu_data_t* settings_list[] = {
 	&runCardEngine_option_menu_data,
 	&sleepMode_option_menu_data,
 	&autoboot_option_menu_data,
+	&cartridge_read_emulation_option_menu_data,
 	&redirectPowerButton_option_menu_data,
 	&runCardEngineISNE_option_menu_data,
 	&cartridge_read_type_option_menu_data,
@@ -756,6 +766,8 @@ void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_da
 			print_setting_option(*settings_options[option_pos], "Cartridge Type", "Regular", "Emulated", "Auto-detect");
 		else if(settings_options[option_pos] == (&all_options_data->reset_to_defaults))
 			print_setting_option(*settings_options[option_pos], "Reset Settings", "to DS mode", "to DSi mode", "to Default");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read))
+			print_setting_option_default(*settings_options[option_pos], "Cartridge Read", "Emulate DS", "Emulate DSi");
 		if(((size_t)all_options_data->cursor_index) == option_pos)
 			PRINT_FUNCTION(">");
 	}
@@ -842,6 +854,8 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 	if((curr_keys & KEY_X) || (curr_keys & KEY_Y) || (curr_keys & KEY_L) || (curr_keys & KEY_R))
 		cartridge_read_header_data_total(all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 
+	int old_emulate_dsi_cart_read = all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read;
+
 	size_t size_settings = 0;
 	int **settings_options = get_settings_options(&size_settings);
 	size_t displayable_settings = get_actually_displayable_options(size_settings, all_options_data->cursor_start_pos);
@@ -898,6 +912,8 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 			fix_data_bool_val(settings_options[i]);
 		else if(settings_options[i] == (&all_options_data->all_saved_data.autoboot))
 			fix_data_bool_val(settings_options[i]);
+		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read))
+			fix_data_bool_val(settings_options[i]);
 	}
 	if((curr_keys & KEY_LEFT) || (curr_keys & KEY_RIGHT)) {
 		int i = all_options_data->cursor_index;
@@ -944,6 +960,12 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 			else
 				reset_all_saved_data(&all_options_data->all_saved_data);
 		}
+	}
+
+	if(old_emulate_dsi_cart_read != all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read) {
+		// Needed, as it changes completely how it's read...
+		cart_reset();
+		cartridge_read_header_data_total(all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read);
 	}
 }
 
