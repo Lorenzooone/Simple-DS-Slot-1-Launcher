@@ -38,6 +38,9 @@
 
 #define SAVED_VERSION 0x01030000
 
+#define NUM_MAX_OPTIONS_DISPLAYED 16
+//#define NUM_MAX_OPTIONS_DISPLAYED 12 // For testing
+
 #define DEFAULT_SCFGUNLOCK_DSI 1
 #define DEFAULT_SDACCESS_DSI 1
 #define DEFAULT_TWLMODE_DSI 1
@@ -116,6 +119,7 @@ struct all_options_data_t {
 	int reset_to_defaults;
 	int save_to_filepath;
 	int cursor_index;
+	size_t cursor_start_pos;
 };
 
 alignas(32) tDSiHeader ndsHeader;
@@ -298,6 +302,7 @@ void reset_all_options_data(struct all_options_data_t* all_options_data) {
 	all_options_data->save_to_filepath = 0;
 	all_options_data->reset_to_defaults = DEFAULT_VALUE_GENERIC;
 	all_options_data->cursor_index = 0;
+	all_options_data->cursor_start_pos = 0;
 }
 
 static void convert_saved_data_t0_t1_to_t1_1(struct all_saved_data_t_1_1* all_saved_data) {
@@ -564,6 +569,43 @@ static int** get_settings_options(size_t* size_to_set) {
 	return available_settings;
 }
 
+static bool are_top_arrows_displayed(size_t size_settings, size_t cursor_start_pos) {
+	if(size_settings <= NUM_MAX_OPTIONS_DISPLAYED)
+		return false;
+
+	return cursor_start_pos != 0;
+}
+
+static bool are_bottom_arrows_displayed(size_t size_settings, size_t cursor_start_pos) {
+	if(size_settings <= NUM_MAX_OPTIONS_DISPLAYED)
+		return false;
+
+	size_t max_displayable_options = NUM_MAX_OPTIONS_DISPLAYED;
+
+	// Technically a bit repetitive, but allows me to reuse the code...
+	if(are_top_arrows_displayed(size_settings, cursor_start_pos))
+		max_displayable_options -= 1;
+
+	return (cursor_start_pos + max_displayable_options) < size_settings;
+}
+
+static size_t get_actually_displayable_options(size_t size_settings, size_t cursor_start_pos) {
+	if(size_settings <= NUM_MAX_OPTIONS_DISPLAYED)
+		return size_settings;
+
+	size_t max_displayable_options = NUM_MAX_OPTIONS_DISPLAYED;
+
+	// Technically a bit repetitive, but allows me to reuse the code...
+	if(are_top_arrows_displayed(size_settings, cursor_start_pos))
+		max_displayable_options -= 1;
+
+	// Technically a bit repetitive, but allows me to reuse the code...
+	if(are_bottom_arrows_displayed(size_settings, cursor_start_pos))
+		max_displayable_options -= 1;
+
+	return max_displayable_options;
+}
+
 static void update_console_x_pos() {
 	int x = 0;
 	int y = 0;
@@ -664,52 +706,62 @@ void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_da
 	}
 	PRINT_FUNCTION("\nName: %s\n", name);
 
+	PRINT_FUNCTION("Settings:");
+
 	size_t size_settings = 0;
 	int **settings_options = get_settings_options(&size_settings);
-	PRINT_FUNCTION("Settings:");
-	for(size_t i = 0; i < size_settings; i++) {
+	size_t displayable_settings = get_actually_displayable_options(size_settings, all_options_data->cursor_start_pos);
+
+	if(are_top_arrows_displayed(size_settings, all_options_data->cursor_start_pos))
+		PRINT_FUNCTION("\n            ^^^^^");
+
+	for(size_t i = 0; i < displayable_settings; i++) {
 		PRINT_FUNCTION("\n ");
-		if(((size_t)all_options_data->cursor_index) == i)
+		size_t option_pos = all_options_data->cursor_start_pos + i;
+		if(((size_t)all_options_data->cursor_index) == option_pos)
 			PRINT_FUNCTION("<");
 		else
 			PRINT_FUNCTION(" ");
-		if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.twlmode))
-			print_setting_option_three_default(*settings_options[i], "DS/DSi Mode", "DS", "DSi", "Force DSi");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.twlclk))
-			print_setting_option_default(*settings_options[i], "CPU Speed", "67MHz", "133MHz");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.twlvram))
-			print_setting_option_default(*settings_options[i], "VRAM Boost", "Off", "On");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.twltouch))
-			print_setting_option_default(*settings_options[i], "Touchscreen", "DS", "DSi");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.sdaccess))
-			print_setting_option_default(*settings_options[i], "SD Access", "Off", "On");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.soundFreq))
-			print_setting_option_default(*settings_options[i], "Sound Freq.", "32KHz", "48KHz");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.scfgUnlock))
-			print_setting_option_default(*settings_options[i], "SCFG", "Locked", "Unlocked");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.sleepMode))
-			print_setting_option_default(*settings_options[i], "Sleep", "Off", "On");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.runCardEngine))
-			print_setting_option_default(*settings_options[i], "CardEngine", "Disabled", "Allowed");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.redirectPowerButton))
-			print_setting_option_default(*settings_options[i], "Power Button", "Main menu", "Reset game");
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.language))
-			print_language_to_console(settings_options[i]);
-		else if(settings_options[i] == (&all_options_data->all_saved_data.autoboot))
-			print_setting_option_default(*settings_options[i], "Autoboot", "Off", "On");
-		else if(settings_options[i] == (&all_options_data->save_to_filepath)) {
+		if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.twlmode))
+			print_setting_option_three_default(*settings_options[option_pos], "DS/DSi Mode", "DS", "DSi", "Force DSi");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.twlclk))
+			print_setting_option_default(*settings_options[option_pos], "CPU Speed", "67MHz", "133MHz");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.twlvram))
+			print_setting_option_default(*settings_options[option_pos], "VRAM Boost", "Off", "On");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.twltouch))
+			print_setting_option_default(*settings_options[option_pos], "Touchscreen", "DS", "DSi");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.sdaccess))
+			print_setting_option_default(*settings_options[option_pos], "SD Access", "Off", "On");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.soundFreq))
+			print_setting_option_default(*settings_options[option_pos], "Sound Freq.", "32KHz", "48KHz");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.scfgUnlock))
+			print_setting_option_default(*settings_options[option_pos], "SCFG", "Locked", "Unlocked");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.sleepMode))
+			print_setting_option_default(*settings_options[option_pos], "Sleep", "Off", "On");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.runCardEngine))
+			print_setting_option_default(*settings_options[option_pos], "CardEngine", "Disabled", "Allowed");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.redirectPowerButton))
+			print_setting_option_default(*settings_options[option_pos], "Power Button", "Main menu", "Reset game");
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.language))
+			print_language_to_console(settings_options[option_pos]);
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.autoboot))
+			print_setting_option_default(*settings_options[option_pos], "Autoboot", "Off", "On");
+		else if(settings_options[option_pos] == (&all_options_data->save_to_filepath)) {
 			if(can_save)
-				print_setting_option_default(*settings_options[i], "Save default to", "SD", "NAND");
+				print_setting_option_default(*settings_options[option_pos], "Save default to", "SD", "NAND");
 			else
 				PRINT_FUNCTION("Impossible to save default");
 		}
-		else if(settings_options[i] == (&all_options_data->all_saved_data.launch_engine_data.cartridge_read_type))
-			print_setting_option(*settings_options[i], "Cartridge Type", "Regular", "Emulated", "Auto-detect");
-		else if(settings_options[i] == (&all_options_data->reset_to_defaults))
-			print_setting_option(*settings_options[i], "Reset Settings", "to DS mode", "to DSi mode", "to Default");
-		if(((size_t)all_options_data->cursor_index) == i)
+		else if(settings_options[option_pos] == (&all_options_data->all_saved_data.launch_engine_data.cartridge_read_type))
+			print_setting_option(*settings_options[option_pos], "Cartridge Type", "Regular", "Emulated", "Auto-detect");
+		else if(settings_options[option_pos] == (&all_options_data->reset_to_defaults))
+			print_setting_option(*settings_options[option_pos], "Reset Settings", "to DS mode", "to DSi mode", "to Default");
+		if(((size_t)all_options_data->cursor_index) == option_pos)
 			PRINT_FUNCTION(">");
 	}
+
+	if(are_bottom_arrows_displayed(size_settings, all_options_data->cursor_start_pos))
+		PRINT_FUNCTION("\n            vvvvv");
 }
 
 static bool write_data_to_path(const char* filepath, struct all_options_data_t* all_options_data) {
@@ -792,6 +844,7 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 
 	size_t size_settings = 0;
 	int **settings_options = get_settings_options(&size_settings);
+	size_t displayable_settings = get_actually_displayable_options(size_settings, all_options_data->cursor_start_pos);
 
 	if(curr_keys & KEY_UP)
 		all_options_data->cursor_index -= 1;
@@ -801,6 +854,15 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 		all_options_data->cursor_index = size_settings - 1;
 	if(((size_t)all_options_data->cursor_index) >= size_settings)
 		all_options_data->cursor_index = 0;
+
+	if(((size_t)all_options_data->cursor_index) <= all_options_data->cursor_start_pos)
+		all_options_data->cursor_start_pos = all_options_data->cursor_index;
+	if(((size_t)all_options_data->cursor_index) >= (all_options_data->cursor_start_pos + displayable_settings))
+		all_options_data->cursor_start_pos = all_options_data->cursor_index - (displayable_settings - 1);
+	// Since this can change how many options can be displayed, do it twice...
+	displayable_settings = get_actually_displayable_options(size_settings, all_options_data->cursor_start_pos);
+	if(((size_t)all_options_data->cursor_index) >= (all_options_data->cursor_start_pos + displayable_settings))
+		all_options_data->cursor_start_pos = all_options_data->cursor_index - (displayable_settings - 1);
 
 	if(curr_keys & KEY_LEFT)
 		*settings_options[all_options_data->cursor_index] -= 1;
