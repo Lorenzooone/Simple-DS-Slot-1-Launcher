@@ -669,7 +669,7 @@ void fullHeaderRead(sNDSHeaderExt* ndsHeader, u32* chipID, bool* chip_read, bool
 	}
 }
 
-static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emulate_dsi, bool strict_error_checking, bool do_banner_read, int* cartridgeType, u32* chipID) {
+static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emulate_dsi, bool strict_error_checking, bool do_banner_read, bool do_twl_switch_in_init, int* cartridgeType, u32* chipID) {
 	// Firmware doesn't really check this...
 	// Could help detect problem flashcarts that need to be reset...?
 	// Seems to not block the problem flashcarts actually, so...
@@ -710,7 +710,8 @@ static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emu
 	// For now, stop if not on DSi...
 	// Dumpers can call cardReadDirect, which will switch if needed...
 	if(isDSiMode()) {
-		switchToTwlBlowfish(ndsHeader, cartridgeType, emulate_dsi, chipID);
+		if(do_twl_switch_in_init)
+			switchToTwlBlowfish(ndsHeader, cartridgeType, emulate_dsi, chipID);
 		if((*cartridgeType) == CARTRIDGETYPE_EMULATED)
 			cardParamCommand (CARD_CMD_DATA_MODE, 0, CARD_ACTIVATE, NULL, 0);
 	}
@@ -725,7 +726,7 @@ static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emu
 	return ERR_NONE;
 }
 
-int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_dsi, bool strict_error_checking, int* cartridgeType) {
+int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_dsi, bool strict_error_checking, bool do_twl_switch_in_init, int* cartridgeType) {
 	u32 portFlagsKey1, portFlagsSecRead;
 	bool chip_read = false;
 	bool do_banner_read = true;
@@ -798,7 +799,7 @@ int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_
 	cardPolledTransfer((ndsHeader->cardControl13 & (CARD_WR|CARD_nRESET|CARD_CLK_SLOW)) | CARD_ACTIVATE, NULL, 0, cmdData);
 
 	if((*cartridgeType) == CARTRIDGETYPE_EMULATED)
-		return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType, chipID);
+		return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, do_twl_switch_in_init, cartridgeType, chipID);
 
 	// 4llllmmm nnnkkkkk - Activate KEY2 Encryption Mode
 	createEncryptedCommand (CARD_CMD_ACTIVATE_SEC, cmdData, 0);
@@ -858,7 +859,7 @@ int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_
     }
 	cardPolledTransfer(portFlagsKey1, NULL, 0, cmdData);
 
-	return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType, chipID);
+	return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, do_twl_switch_in_init, cartridgeType, chipID);
 }
 
 void cardReadBlock(u32 src, u8* dest, bool emulate_dsi, u32* chipID)

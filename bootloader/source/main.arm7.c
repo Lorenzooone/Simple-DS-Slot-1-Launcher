@@ -800,7 +800,7 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 		initial_reset = true;
 
 	// Init card
-	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, initial_reset, bootloader_data->emulateDSiCartRead, true, (int*)&bootloader_data->cartridgeType);
+	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, initial_reset, bootloader_data->emulateDSiCartRead, true, bootloader_data->twlMode != 0, (int*)&bootloader_data->cartridgeType);
 	// Try salvaging it...
 	if(errorCode) {
 		int num_iters_to_try = 2;
@@ -818,7 +818,7 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 				while(((keys & mask_allowed) == mask_allowed))
 					keys = (REG_KEYINPUT) | ((*(vuint16*)0x04000136) << 16);
 			}
-			errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, true, bootloader_data->emulateDSiCartRead, false, (int*)&bootloader_data->cartridgeType);
+			errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, true, bootloader_data->emulateDSiCartRead, false, bootloader_data->twlMode != 0, (int*)&bootloader_data->cartridgeType);
 			if(num_iters_to_try != 100)
 				num_iters_to_try -= 1;
 		} while((num_iters_to_try > 0) && errorCode);
