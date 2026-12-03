@@ -793,9 +793,14 @@ void decrypt_modcrypt_area(dsi_context* ctx, u8 *buffer, unsigned int size)
 
 int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 	u32 errorCode;
-	
+
+	bool initial_reset = false;
+	// Needed for Action Replay DSi, maybe helps other titles as well
+	if(bootloader_data->emulateDSiCartRead)
+		initial_reset = true;
+
 	// Init card
-	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, false, bootloader_data->emulateDSiCartRead, true, (int*)&bootloader_data->cartridgeType);
+	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, initial_reset, bootloader_data->emulateDSiCartRead, true, (int*)&bootloader_data->cartridgeType);
 	// Try salvaging it...
 	if(errorCode) {
 		int num_iters_to_try = 2;
@@ -863,6 +868,7 @@ void arm7_startBinary (void) {
 	//showAddress((uintptr_t)0x27FFD80);
 	//showAddress(*((uintptr_t*)0x27FFD9C));
 	showAddress((uintptr_t)ndsHeader->arm9destination);
+	showAddress(((uintptr_t)ndsHeader->arm9destination) + 0x4000);
 	showAddress((uintptr_t)ndsHeader->arm7destination);
 	//showAddress(0x0DF00000);
 	#endif
