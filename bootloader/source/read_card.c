@@ -47,6 +47,7 @@ typedef union
 static bool twlBlowfish = false;
 
 static bool normalChip = false;	// As defined by GBAtek, normal chip secure area is accessed in blocks of 0x200, other chip in blocks of 0x1000
+static bool dsiCompatibleChip = false; // Not all games with this are DSi, but all DSi cartridges have this to signal they support the new protocol
 static u32 portFlags = 0;
 static u32 headerData[0x1000/sizeof(u32)] = {0};
 static u32 secureArea[CARD_SECURE_AREA_SIZE/sizeof(u32)];
@@ -209,7 +210,8 @@ void doChipIDRead(u32* chipID, bool* chip_read) {
 	if(*chip_read)
 		return;
 	*chipID=cardReadID(CARD_CLK_SLOW);
-	normalChip = ((*chipID) & 0x80000000) != 0;		// ROM chip ID MSB
+	normalChip = ((*chipID) & 0x80000000) != 0; // ROM chip ID MSB
+	dsiCompatibleChip = ((*chipID) & 0x40000000) != 0;
 	while (REG_ROMCTRL & CARD_BUSY);
 	*chip_read = true;
 }
@@ -227,6 +229,24 @@ void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emul
 	bool chip_read = false;
 	u8 cmdData[8] __attribute__ ((aligned));
 	GameCode* gameCode;
+	size_t twl_rom_region_start = 0;
+
+	if(ndsHeader->twl_rom_region_start != 0)
+		twl_rom_region_start = (ndsHeader->twl_rom_region_start * SINGLE_ROM_REGION_SIZE) + TWL_BLOWFISH_TABLE_SIZE;
+
+	// Handle NDS dev cartridges with DSi data, read all DSi mode data
+	// if possible. If this causes issues, it can be put behind a setting.
+	// WRFUxxed DSPico ends up being stopped here.
+	// Making booting it faster than the regular hybrid DSPico.
+	if((!dsiCompatibleChip) && ((*cartridgeType) == CARTRIDGETYPE_RETAIL)) {
+		for(i = 0; i < (0x4000 / 0x200); i++) {
+			cardParamCommand (CARD_CMD_DATA_READ, (i * 0x200) + twl_rom_region_start,
+				portFlags | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(1),
+				secureAreaTWL + (i * (0x200 / sizeof(u32))), 0x200/sizeof(u32));
+		}
+		twlBlowfish = true;
+		return;
+	}
 
 	if(isDSiMode())
 		slot_reset_dsi();
@@ -290,15 +310,12 @@ void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emul
 		portFlagsKey1 |= CARD_SEC_LARGE;
 	}
 
-	size_t twl_rom_region_start = 0;
-	if(ndsHeader->twl_rom_region_start != 0)
-		twl_rom_region_start = (ndsHeader->twl_rom_region_start * SINGLE_ROM_REGION_SIZE) + TWL_BLOWFISH_TABLE_SIZE;
-
 	// 3Diiijjj xkkkkkxx - Activate KEY1 Encryption Mode
 	initKey1Encryption (cmdData, 1);
 	dump_to_data_cmddata(cmdData);
 	cardPolledTransfer((ndsHeader->cardControl13 & (CARD_WR|CARD_nRESET|CARD_CLK_SLOW)) | CARD_ACTIVATE, NULL, 0, cmdData);
 
+	// No encryption for emulated DSi cartridge
 	if(((*cartridgeType) == CARTRIDGETYPE_EMULATED) && (twl_rom_region_start != 0)) {
 		for (i = 0; i < (0x4000 / 0x200); i++) {
 			cardParamCommand (CARD_CMD_HEADER_READ, (i * 0x200) + twl_rom_region_start,
@@ -626,6 +643,8 @@ void fullHeaderRead(sNDSHeaderExt* ndsHeader, u32* chipID, bool* chip_read, bool
 	int i;
 	bool skip_first_header_read = false;
 
+	toncset((u8*)ndsHeader, 0, 0x1000);	// Clear out memory
+
 	if(emulate_dsi) {
 		// Read Chip ID to understand how to read the header.
 		// DSis do this before anything else...
@@ -661,10 +680,24 @@ void fullHeaderRead(sNDSHeaderExt* ndsHeader, u32* chipID, bool* chip_read, bool
 				CARD_ACTIVATE | CARD_nRESET | CARD_CLK_SLOW | CARD_BLK_SIZE(4) | CARD_DELAY1(0x1FFF) | CARD_DELAY2(0x3F),
 				(void*)headerData, 0x1000/sizeof(u32));
 		}
+		// Try to detect bad DSi ROMs
 		if (ndsHeader->dsi1[0]==0xFFFFFFFF && ndsHeader->dsi1[1]==0xFFFFFFFF
 		 && ndsHeader->icon_size==0xFFFFFFFF && ndsHeader->dsi1_1[0]==0xFFFFFFFF) {
 			toncset((u8*)headerData+0x200, 0, 0xE00);	// Clear out FFs
 		}
+		
+		bool has_different_data = false;
+		for(size_t i = 0; i < (0x200 / sizeof(u32)); i++) {
+			if(headerData[i] != headerData[(0x200 / sizeof(u32)) + i]) {
+				has_different_data = true;
+				break;
+			}
+		}
+		// Try to detect bad DSi ROMs
+		if(!has_different_data) {
+			toncset((u8*)headerData+0x200, 0, 0xE00);	// Clear out all
+		}
+		
 		tonccpy(ndsHeader, headerData, 0x1000);
 	}
 }
