@@ -827,8 +827,8 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 	if(bootloader_data->cartridgeType == CARTRIDGETYPE_EMULATED)
 		((sNDSHeaderExt*)dsiHeaderTemp)->cardControl13 &= ~(CARD_SEC_CMD | CARD_SEC_EN | CARD_SEC_DAT | CARD_SEC_SEED);
 
-	cardReadDirect(dsiHeaderTemp->ndshdr.arm9romOffset, (u8*)dsiHeaderTemp->ndshdr.arm9destination, dsiHeaderTemp->ndshdr.arm9binarySize, bootloader_data->emulateDSiCartRead);
-	cardReadDirect(dsiHeaderTemp->ndshdr.arm7romOffset, (u8*)dsiHeaderTemp->ndshdr.arm7destination, dsiHeaderTemp->ndshdr.arm7binarySize, bootloader_data->emulateDSiCartRead);
+	cardReadDirect(dsiHeaderTemp->ndshdr.arm9romOffset, (u8*)dsiHeaderTemp->ndshdr.arm9destination, dsiHeaderTemp->ndshdr.arm9binarySize, bootloader_data->emulateDSiCartRead, &chipID);
+	cardReadDirect(dsiHeaderTemp->ndshdr.arm7romOffset, (u8*)dsiHeaderTemp->ndshdr.arm7destination, dsiHeaderTemp->ndshdr.arm7binarySize, bootloader_data->emulateDSiCartRead, &chipID);
 
 	//insert_arm9_payload();
 	//insert_arm7_payload();
@@ -1098,9 +1098,9 @@ void arm7_main (void) {
 
 	if (dsiModeConfirmed) {
 		if (dsiHeaderTemp->arm9ibinarySize > 0)
-			cardReadDirect((u32)dsiHeaderTemp->arm9iromOffset, (u8*)dsiHeaderTemp->arm9idestination, dsiHeaderTemp->arm9ibinarySize, bootloader_data->emulateDSiCartRead);
+			cardReadDirect((u32)dsiHeaderTemp->arm9iromOffset, (u8*)dsiHeaderTemp->arm9idestination, dsiHeaderTemp->arm9ibinarySize, bootloader_data->emulateDSiCartRead, &chipID);
 		if (dsiHeaderTemp->arm7ibinarySize > 0)
-			cardReadDirect((u32)dsiHeaderTemp->arm7iromOffset, (u8*)dsiHeaderTemp->arm7idestination, dsiHeaderTemp->arm7ibinarySize, bootloader_data->emulateDSiCartRead);
+			cardReadDirect((u32)dsiHeaderTemp->arm7iromOffset, (u8*)dsiHeaderTemp->arm7idestination, dsiHeaderTemp->arm7ibinarySize, bootloader_data->emulateDSiCartRead, &chipID);
 
 		sNDSHeaderExt* detailed_header = (sNDSHeaderExt*)dsiHeaderTemp;
 

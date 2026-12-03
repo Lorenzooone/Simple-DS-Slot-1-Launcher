@@ -205,7 +205,16 @@ static void slot_reset_shared() {
 	while(REG_ROMCTRL&CARD_BUSY);
 }
 
-void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emulate_dsi) {
+void doChipIDRead(u32* chipID, bool* chip_read) {
+	if(*chip_read)
+		return;
+	*chipID=cardReadID(CARD_CLK_SLOW);
+	normalChip = ((*chipID) & 0x80000000) != 0;		// ROM chip ID MSB
+	while (REG_ROMCTRL & CARD_BUSY);
+	*chip_read = true;
+}
+
+void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emulate_dsi, u32* chipID) {
 	if (twlBlowfish || (!ROMsupportsDsiMode(ndsHeader))) return;
 
 	// Used for dumping the DSi arm9i/7i binaries
@@ -213,6 +222,9 @@ void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emul
 	u32 portFlagsKey1, portFlagsSecRead;
 	int secureBlockNumber;
 	int i;
+	u32 oldChipID = *chipID;
+	u32 ownChipID = 0;
+	bool chip_read = false;
 	u8 cmdData[8] __attribute__ ((aligned));
 	GameCode* gameCode;
 
@@ -221,15 +233,36 @@ void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emul
 	else
 		slot_reset_shared();
 
+	// Dummy command sent after card reset
+	//cardParamCommand (CARD_CMD_DUMMY, 0, CARD_ACTIVATE | CARD_nRESET | CARD_CLK_SLOW | CARD_BLK_SIZE(1) | CARD_DELAY1(0x1FFF) | CARD_DELAY2(0x3F), NULL, 0);
+
 	if((*cartridgeType) == CARTRIDGETYPE_EMULATED) {
 		cardParamCommand (CARD_CMD_HEADER_READ, 0,
 			CARD_ACTIVATE | CARD_nRESET | CARD_CLK_SLOW | CARD_BLK_SIZE(1) | CARD_DELAY1(0x1FFF) | CARD_DELAY2(0x3F),
 			NULL, 0x200/sizeof(u32));
 	}
-	// Technically here is where one could check for DSPico by looking for a
-	// ChipID that changes.
-	// Dummy command sent after card reset
-	//cardParamCommand (CARD_CMD_DUMMY, 0, CARD_ACTIVATE | CARD_nRESET | CARD_CLK_SLOW | CARD_BLK_SIZE(1) | CARD_DELAY1(0x1FFF) | CARD_DELAY2(0x3F), NULL, 0);
+
+	// Detect if the ChipID has changed.
+	// Technically the function should error out, but avoid that...
+	if(!emulate_dsi) {
+		doChipIDRead(&ownChipID, &chip_read);
+		if(ownChipID != oldChipID) {
+			// Try to salvage the DSPico
+			if(isDSiMode())
+				slot_reset_dsi();
+
+			slot_reset_shared();
+
+			// Read the first part of the header
+			cardParamCommand (CARD_CMD_HEADER_READ, 0,
+				CARD_ACTIVATE | CARD_nRESET | CARD_CLK_SLOW | CARD_BLK_SIZE(1) | CARD_DELAY1(0x1FFF) | CARD_DELAY2(0x3F),
+				NULL, 0x200/sizeof(u32));
+
+			// Read the header like a regular DS, that should lock to DS mode
+			chip_read = false;
+			doChipIDRead(chipID, &chip_read);
+		}
+	}
 
 	//int iCardDevice = 1;
 
@@ -489,15 +522,6 @@ static bool isCartridgeEmulated(sNDSHeaderExt* ndsHeader) {
 	return possibly_emulated;
 }
 
-void doChipIDRead(u32* chipID, bool* chip_read) {
-	if(*chip_read)
-		return;
-	*chipID=cardReadID(CARD_CLK_SLOW);
-	normalChip = ((*chipID) & 0x80000000) != 0;		// ROM chip ID MSB
-	while (REG_ROMCTRL & CARD_BUSY);
-	*chip_read = true;
-}
-
 static void memcpy_from_buffer_iter_unaligned(uint8_t* dst, uint8_t* src, size_t size, size_t i, size_t single_iter_size, size_t src_offset) {
 	size_t src_start = i * single_iter_size;
 	size_t src_end = (i + 1) * single_iter_size;
@@ -645,7 +669,7 @@ void fullHeaderRead(sNDSHeaderExt* ndsHeader, u32* chipID, bool* chip_read, bool
 	}
 }
 
-static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emulate_dsi, bool strict_error_checking, bool do_banner_read, int* cartridgeType) {
+static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emulate_dsi, bool strict_error_checking, bool do_banner_read, int* cartridgeType, u32* chipID) {
 	// Firmware doesn't really check this...
 	// Could help detect problem flashcarts that need to be reset...?
 	// Seems to not block the problem flashcarts actually, so...
@@ -686,7 +710,7 @@ static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emu
 	// For now, stop if not on DSi...
 	// Dumpers can call cardReadDirect, which will switch if needed...
 	if(isDSiMode()) {
-		switchToTwlBlowfish(ndsHeader, cartridgeType, emulate_dsi);
+		switchToTwlBlowfish(ndsHeader, cartridgeType, emulate_dsi, chipID);
 		if((*cartridgeType) == CARTRIDGETYPE_EMULATED)
 			cardParamCommand (CARD_CMD_DATA_MODE, 0, CARD_ACTIVATE, NULL, 0);
 	}
@@ -773,9 +797,8 @@ int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_
 	initKey1Encryption (cmdData, 0);
 	cardPolledTransfer((ndsHeader->cardControl13 & (CARD_WR|CARD_nRESET|CARD_CLK_SLOW)) | CARD_ACTIVATE, NULL, 0, cmdData);
 
-	if((*cartridgeType) == CARTRIDGETYPE_EMULATED) {
-		return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType);
-	}
+	if((*cartridgeType) == CARTRIDGETYPE_EMULATED)
+		return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType, chipID);
 
 	// 4llllmmm nnnkkkkk - Activate KEY2 Encryption Mode
 	createEncryptedCommand (CARD_CMD_ACTIVATE_SEC, cmdData, 0);
@@ -835,17 +858,17 @@ int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_
     }
 	cardPolledTransfer(portFlagsKey1, NULL, 0, cmdData);
 
-	return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType);
+	return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, cartridgeType, chipID);
 }
 
-void cardReadBlock(u32 src, u8* dest, bool emulate_dsi)
+void cardReadBlock(u32 src, u8* dest, bool emulate_dsi, u32* chipID)
 {
 	uint32_t tmp_dest[0x200 / sizeof(uint32_t)];
 	sNDSHeaderExt* ndsHeader = (sNDSHeaderExt*)headerData;
 
 	if (src >= ndsHeader->romSize) {
 		int useless = 0;
-		switchToTwlBlowfish(ndsHeader, &useless, emulate_dsi);
+		switchToTwlBlowfish(ndsHeader, &useless, emulate_dsi, chipID);
 	}
 
 	if (src >= 0 && src < 0x1000) {
@@ -876,12 +899,12 @@ void cardReadBlock(u32 src, u8* dest, bool emulate_dsi)
 	tonccpy(dest, tmp_dest, 0x200);
 }
 
-void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi) {
+void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi, u32* chipID) {
 	if(size == 0)
 		return;
 
 	// Make it sure it's properly aligned
-	cardReadBlock(src, dest, emulate_dsi);
+	cardReadBlock(src, dest, emulate_dsi, chipID);
 	size_t offset_read_size = ((src + 0x200) & (~0x1FF)) - src;
 	if(size <= offset_read_size)
 		return;
@@ -890,6 +913,6 @@ void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi) {
 	dest += offset_read_size;
 
 	for(int i = 0; i < ((size + 0x200 - 1) / 0x200); i++)
-		cardReadBlock(src + (i * 0x200), dest + (i * 0x200), emulate_dsi);
+		cardReadBlock(src + (i * 0x200), dest + (i * 0x200), emulate_dsi, chipID);
 }
 
