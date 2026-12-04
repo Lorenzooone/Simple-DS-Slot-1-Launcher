@@ -1075,7 +1075,7 @@ static bool has_been_booted_from_sd(const char* app_filepath) {
 		return false;
 	if(memcmp(app_filepath, sd_base_path, sd_base_path_len) == 0)
 		return true;
-	if(app_filepath_len < sd_base_path_len)
+	if(app_filepath_len < sdmc_base_path_len)
 		return false;
 	if(memcmp(app_filepath, sdmc_base_path, sdmc_base_path_len) == 0)
 		return true;
