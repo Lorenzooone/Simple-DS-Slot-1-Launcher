@@ -28,6 +28,7 @@
 #include "ndsicon.h"
 
 #include "bootloader_defs.h"
+#include "isne_comms.h"
 
 typedef union
 {
@@ -216,7 +217,7 @@ void doChipIDRead(u32* chipID, bool* chip_read) {
 	*chip_read = true;
 }
 
-void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emulate_dsi, u32* chipID) {
+void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emulate_dsi, bool has_debugger_host_support, u32* chipID) {
 	if (twlBlowfish || (!ROMsupportsDsiMode(ndsHeader))) return;
 
 	// Used for dumping the DSi arm9i/7i binaries
@@ -250,6 +251,8 @@ void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emul
 
 	if(isDSiMode())
 		slot_reset_dsi();
+	else if(has_debugger_host_support)
+		reset_cartridge_isne_pc_host();
 	else
 		slot_reset_shared();
 
@@ -270,6 +273,8 @@ void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emul
 			// Try to salvage the DSPico
 			if(isDSiMode())
 				slot_reset_dsi();
+			if(has_debugger_host_support)
+				reset_cartridge_isne_pc_host();
 
 			slot_reset_shared();
 
@@ -702,7 +707,7 @@ void fullHeaderRead(sNDSHeaderExt* ndsHeader, u32* chipID, bool* chip_read, bool
 	}
 }
 
-static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emulate_dsi, bool strict_error_checking, bool do_banner_read, bool do_twl_switch_in_init, int* cartridgeType, u32* chipID) {
+static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emulate_dsi, bool strict_error_checking, bool do_banner_read, bool do_twl_switch_in_init, bool has_debugger_host_support, int* cartridgeType, u32* chipID) {
 	// Firmware doesn't really check this...
 	// Could help detect problem flashcarts that need to be reset...?
 	// Seems to not block the problem flashcarts actually, so...
@@ -744,7 +749,7 @@ static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emu
 	// Dumpers can call cardReadDirect, which will switch if needed...
 	if(isDSiMode()) {
 		if(do_twl_switch_in_init)
-			switchToTwlBlowfish(ndsHeader, cartridgeType, emulate_dsi, chipID);
+			switchToTwlBlowfish(ndsHeader, cartridgeType, emulate_dsi, has_debugger_host_support, chipID);
 		if((*cartridgeType) == CARTRIDGETYPE_EMULATED)
 			cardParamCommand (CARD_CMD_DATA_MODE, 0, CARD_ACTIVATE, NULL, 0);
 	}
@@ -759,7 +764,7 @@ static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emu
 	return ERR_NONE;
 }
 
-int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_dsi, bool strict_error_checking, bool do_twl_switch_in_init, int* cartridgeType) {
+int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_dsi, bool strict_error_checking, bool do_twl_switch_in_init, bool has_debugger_host_support, int* cartridgeType) {
 	u32 portFlagsKey1, portFlagsSecRead;
 	bool chip_read = false;
 	bool do_banner_read = true;
@@ -770,9 +775,11 @@ int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_
 	u8 cmdData[8] __attribute__ ((aligned));
 	GameCode* gameCode;
 
-	if(do_reset || ((*cartridgeType) == CARTRIDGETYPE_EMULATED) || ((*cartridgeType) == CARTRIDGETYPE_AUTODETECT)) {
-		if (isDSiMode())
+	if(do_reset || (isDSiMode() && (((*cartridgeType) == CARTRIDGETYPE_EMULATED) || ((*cartridgeType) == CARTRIDGETYPE_AUTODETECT)))) {
+		if(isDSiMode())
 			slot_reset_dsi();
+		if(has_debugger_host_support)
+			reset_cartridge_isne_pc_host();
 	}
 
 	slot_reset_shared();
@@ -832,7 +839,7 @@ int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_
 	cardPolledTransfer((ndsHeader->cardControl13 & (CARD_WR|CARD_nRESET|CARD_CLK_SLOW)) | CARD_ACTIVATE, NULL, 0, cmdData);
 
 	if((*cartridgeType) == CARTRIDGETYPE_EMULATED)
-		return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, do_twl_switch_in_init, cartridgeType, chipID);
+		return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, do_twl_switch_in_init, has_debugger_host_support, cartridgeType, chipID);
 
 	// 4llllmmm nnnkkkkk - Activate KEY2 Encryption Mode
 	createEncryptedCommand (CARD_CMD_ACTIVATE_SEC, cmdData, 0);
@@ -892,17 +899,17 @@ int cardInit(sNDSHeaderExt* ndsHeader, u32* chipID, bool do_reset, bool emulate_
     }
 	cardPolledTransfer(portFlagsKey1, NULL, 0, cmdData);
 
-	return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, do_twl_switch_in_init, cartridgeType, chipID);
+	return finalCardSetup(ndsHeader, gameCode, emulate_dsi, strict_error_checking, do_banner_read, do_twl_switch_in_init, has_debugger_host_support, cartridgeType, chipID);
 }
 
-void cardReadBlock(u32 src, u8* dest, bool emulate_dsi, u32* chipID)
+void cardReadBlock(u32 src, u8* dest, bool emulate_dsi, bool has_debugger_host_support, u32* chipID)
 {
 	uint32_t tmp_dest[0x200 / sizeof(uint32_t)];
 	sNDSHeaderExt* ndsHeader = (sNDSHeaderExt*)headerData;
 
 	if (src >= ndsHeader->romSize) {
 		int useless = 0;
-		switchToTwlBlowfish(ndsHeader, &useless, emulate_dsi, chipID);
+		switchToTwlBlowfish(ndsHeader, &useless, emulate_dsi, has_debugger_host_support, chipID);
 	}
 
 	if (src >= 0 && src < 0x1000) {
@@ -933,12 +940,12 @@ void cardReadBlock(u32 src, u8* dest, bool emulate_dsi, u32* chipID)
 	tonccpy(dest, tmp_dest, 0x200);
 }
 
-void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi, u32* chipID) {
+void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi, bool has_debugger_host_support, u32* chipID) {
 	if(size == 0)
 		return;
 
 	// Make it sure it's properly aligned
-	cardReadBlock(src, dest, emulate_dsi, chipID);
+	cardReadBlock(src, dest, emulate_dsi, has_debugger_host_support, chipID);
 	size_t offset_read_size = ((src + 0x200) & (~0x1FF)) - src;
 	if(size <= offset_read_size)
 		return;
@@ -947,6 +954,6 @@ void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi, u32* chip
 	dest += offset_read_size;
 
 	for(int i = 0; i < ((size + 0x200 - 1) / 0x200); i++)
-		cardReadBlock(src + (i * 0x200), dest + (i * 0x200), emulate_dsi, chipID);
+		cardReadBlock(src + (i * 0x200), dest + (i * 0x200), emulate_dsi, has_debugger_host_support, chipID);
 }
 

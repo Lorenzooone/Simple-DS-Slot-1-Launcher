@@ -36,6 +36,7 @@ struct bootloader_main_data_t {
 	uint32_t is3DS;
 	uint32_t isOnDebugger;
 	uint32_t emulateDSiCartRead;
+	uint32_t hasDebuggerHostSupport;
 	uint32_t cardEngineLocation;
 	uint32_t cardEngineSize;
 	uint8_t selfTitleId[8];

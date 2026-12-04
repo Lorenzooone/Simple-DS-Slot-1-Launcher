@@ -13,6 +13,7 @@
 	.global runCardEngine
 	.global sleepMode
 	.global emulateDSiCartRead
+	.global hasDebuggerHostSupport
 @---------------------------------------------------------------------------------
 	.align	4
 	.arm
@@ -60,6 +61,8 @@ isOn3DS:
 isOnDebugger:
 	.word	0x00000000
 emulateDSiCartRead:
+	.word	0x00000000
+hasDebuggerHostSupport:
 	.word	0x00000000
 cardEngineLocation:
 	.word	0x00000000

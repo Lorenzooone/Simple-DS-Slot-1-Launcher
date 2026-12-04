@@ -53,7 +53,7 @@ endif
 # Source code paths
 # -----------------
 
-SOURCEDIRS	:= source ../common/source/tonccpy ../common/source_top/header_reader
+SOURCEDIRS	:= source ../common/source/tonccpy ../common/source_top/header_reader ../common/source/isne_comms
 INCLUDEDIRS	:= source $(BUILDDIR) ../common/include
 GFXDIRS		:=
 BINDIRS		:= ../data

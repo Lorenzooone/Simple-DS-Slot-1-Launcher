@@ -67,6 +67,7 @@
 #include "bootloader_defs.h"
 #include "cardengine_defs.h"
 #include "reset_to_loader.h"
+#include "isne_comms.h"
 
 // Internal libnds value for isDSiMode
 extern bool __dsimode;
@@ -446,8 +447,10 @@ void arm7_resetMemory (void)
 		memset_addrs_arm7(0x02FFD7CC, 0x03000000);
 		if(bootloader_data->hasDoubleRAM) {
 			memset_addrs_arm7(0x0D000000, 0x0DF00000); // Clear start of extra RAM
-			if(bootloader_data->removeDebuggerMonitor)
+			if(bootloader_data->removeDebuggerMonitor) {
 				memset_addrs_arm7(0x0DF00000, 0x0DFC0000); // Clear the debugger monitor area
+				bootloader_data->hasDebuggerHostSupport = 0;
+			}
 			memset_addrs_arm7(0x0DFC0000, 0x0E000000); // Clear ending part of extra RAM
 			*((volatile uint8_t*)0xDFFFFFA) = 0xAA; // Double RAM handshake
 		}
@@ -800,15 +803,15 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 		initial_reset = true;
 
 	// Init card
-	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, initial_reset, bootloader_data->emulateDSiCartRead, true, bootloader_data->twlMode != 0, (int*)&bootloader_data->cartridgeType);
+	errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, initial_reset, bootloader_data->emulateDSiCartRead, true, bootloader_data->twlMode != 0, bootloader_data->hasDebuggerHostSupport, (int*)&bootloader_data->cartridgeType);
 	// Try salvaging it...
 	if(errorCode) {
 		int num_iters_to_try = 2;
-		if(!isDSiMode())
+		if((!isDSiMode()) && (!bootloader_data->hasDebuggerHostSupport))
 			num_iters_to_try = 100;
 
 		do {
-			if(!isDSiMode()) {
+			if((!isDSiMode()) && (!bootloader_data->hasDebuggerHostSupport)) {
 				while(arm9_stateFlag != ARM9_READY);
 				arm9_stateFlag = ARM9_ASK_REINSERT_DS;
 				while (arm9_stateFlag != ARM9_READY);
@@ -818,7 +821,7 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 				while(((keys & mask_allowed) == mask_allowed))
 					keys = (REG_KEYINPUT) | ((*(vuint16*)0x04000136) << 16);
 			}
-			errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, true, bootloader_data->emulateDSiCartRead, false, bootloader_data->twlMode != 0, (int*)&bootloader_data->cartridgeType);
+			errorCode = cardInit((sNDSHeaderExt*)dsiHeaderTemp, &chipID, true, bootloader_data->emulateDSiCartRead, false, bootloader_data->twlMode != 0, bootloader_data->hasDebuggerHostSupport, (int*)&bootloader_data->cartridgeType);
 			if(num_iters_to_try != 100)
 				num_iters_to_try -= 1;
 		} while((num_iters_to_try > 0) && errorCode);
@@ -832,8 +835,8 @@ int arm7_loadBinary (const tDSiHeader* dsiHeaderTemp) {
 	if(bootloader_data->cartridgeType == CARTRIDGETYPE_EMULATED)
 		((sNDSHeaderExt*)dsiHeaderTemp)->cardControl13 &= ~(CARD_SEC_CMD | CARD_SEC_EN | CARD_SEC_DAT | CARD_SEC_SEED);
 
-	cardReadDirect(dsiHeaderTemp->ndshdr.arm9romOffset, (u8*)dsiHeaderTemp->ndshdr.arm9destination, dsiHeaderTemp->ndshdr.arm9binarySize, bootloader_data->emulateDSiCartRead, &chipID);
-	cardReadDirect(dsiHeaderTemp->ndshdr.arm7romOffset, (u8*)dsiHeaderTemp->ndshdr.arm7destination, dsiHeaderTemp->ndshdr.arm7binarySize, bootloader_data->emulateDSiCartRead, &chipID);
+	cardReadDirect(dsiHeaderTemp->ndshdr.arm9romOffset, (u8*)dsiHeaderTemp->ndshdr.arm9destination, dsiHeaderTemp->ndshdr.arm9binarySize, bootloader_data->emulateDSiCartRead, bootloader_data->hasDebuggerHostSupport, &chipID);
+	cardReadDirect(dsiHeaderTemp->ndshdr.arm7romOffset, (u8*)dsiHeaderTemp->ndshdr.arm7destination, dsiHeaderTemp->ndshdr.arm7binarySize, bootloader_data->emulateDSiCartRead, bootloader_data->hasDebuggerHostSupport, &chipID);
 
 	//insert_arm9_payload();
 	//insert_arm7_payload();
@@ -1104,9 +1107,9 @@ void arm7_main (void) {
 
 	if (dsiModeConfirmed) {
 		if (dsiHeaderTemp->arm9ibinarySize > 0)
-			cardReadDirect((u32)dsiHeaderTemp->arm9iromOffset, (u8*)dsiHeaderTemp->arm9idestination, dsiHeaderTemp->arm9ibinarySize, bootloader_data->emulateDSiCartRead, &chipID);
+			cardReadDirect((u32)dsiHeaderTemp->arm9iromOffset, (u8*)dsiHeaderTemp->arm9idestination, dsiHeaderTemp->arm9ibinarySize, bootloader_data->emulateDSiCartRead, bootloader_data->hasDebuggerHostSupport, &chipID);
 		if (dsiHeaderTemp->arm7ibinarySize > 0)
-			cardReadDirect((u32)dsiHeaderTemp->arm7iromOffset, (u8*)dsiHeaderTemp->arm7idestination, dsiHeaderTemp->arm7ibinarySize, bootloader_data->emulateDSiCartRead, &chipID);
+			cardReadDirect((u32)dsiHeaderTemp->arm7iromOffset, (u8*)dsiHeaderTemp->arm7idestination, dsiHeaderTemp->arm7ibinarySize, bootloader_data->emulateDSiCartRead, bootloader_data->hasDebuggerHostSupport, &chipID);
 
 		sNDSHeaderExt* detailed_header = (sNDSHeaderExt*)dsiHeaderTemp;
 
@@ -1302,6 +1305,9 @@ void arm7_main (void) {
 	while(arm9_stateFlag != ARM9_READY);
 	arm9_stateFlag = ARM9_SETSCFG;
 	while (arm9_stateFlag != ARM9_READY);
+
+	if(bootloader_data->hasDebuggerHostSupport)
+		end_isne_pc_host();
 
 	setMemoryAddress(ndsHeader);
 

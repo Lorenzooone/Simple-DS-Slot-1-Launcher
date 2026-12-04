@@ -36,7 +36,7 @@ static void set_ram_mode(uint8_t mode) {
 	REG_SCFG_EXT = (REG_SCFG_EXT & ~(SCFG_EXT_RAM_DEBUG | SCFG_EXT_RAM_TWL)) | ((mode & 3) << 14);
 }
 
-__attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* launch_engine_data, uint32_t boot_type, char* boot_path, bool is_dsi_cart, bool is_3ds, bool is_on_debugger)
+__attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* launch_engine_data, uint32_t boot_type, char* boot_path, bool is_dsi_cart, bool is_3ds, bool is_on_debugger, bool has_debugger_host_support)
 {
 	int dsi_mode_enabled = 0;
 	if(isDSiMode()) {
@@ -84,6 +84,7 @@ __attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* laun
 	load_data.is3DS = is_3ds ? 1 : 0;
 	load_data.isOnDebugger = is_on_debugger ? 1 : 0;
 	load_data.emulateDSiCartRead = launch_engine_data->emulate_dsi_cart_read;
+	load_data.hasDebuggerHostSupport = has_debugger_host_support ? 1 : 0;
 	load_data.cardEngineLocation = ((load_data.copy_end + 3) >> 2) << 2;
 	load_data.cardEngineSize = chosen_cardengine_size;
 	for(size_t i = 0; i < 8; i++)

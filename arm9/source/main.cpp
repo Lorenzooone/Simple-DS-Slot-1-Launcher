@@ -33,6 +33,7 @@
 
 #include "header_reader.h"
 #include "reset_to_loader.h"
+#include "isne_comms.h"
 
 #define VERSION_STR "1.4.1.7"
 
@@ -472,7 +473,7 @@ static void _cart_reset_stop_arm7(int num_waits) {
 		sysSetCardOwner(owner);
 }
 
-static void _cart_reset(int frames) {
+static void _cart_reset(bool has_debugger_host_support, int frames) {
 	if(isDSiMode()) {
 		disableSlot1();
 		wait_vblanks(frames);
@@ -483,11 +484,16 @@ static void _cart_reset(int frames) {
 		int num_waits_arm7_reset = 2;
 		_cart_reset_stop_arm7(num_waits_arm7_reset);
 		wait_vblanks(2 + 1 - num_waits_arm7_reset);
+		return;
 	}
+	if(!has_debugger_host_support)
+		return;
+	reset_cartridge_isne_pc_host();
+	wait_vblanks(2);
 }
 
-void cart_reset() {
-	_cart_reset(10);
+void cart_reset(bool has_debugger_host_support) {
+	_cart_reset(has_debugger_host_support, 10);
 }
 
 static bool is_dsi_cartridge() {
@@ -567,17 +573,17 @@ static bool is_read_header_right() {
 	return ndsHeader.ndshdr.headerCRC16 == swiCRC16(0xFFFF, (void*)&ndsHeader.ndshdr, 0x15E);
 }
 
-static void cartridge_read_header_data_total(bool emulateDSi) {
+static void cartridge_read_header_data_total(bool emulateDSi, bool has_debugger_host_support) {
 	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false, emulateDSi);
 	if(is_read_header_right())
 		return;
-	cart_reset();
+	cart_reset(has_debugger_host_support);
 	do_card_read_header((uintptr_t)&ndsHeader, sizeof(ndsHeader), false, emulateDSi);
 }
 
-bool is_card_ready(bool do_read, bool emulateDSi) {
+bool is_card_ready(bool do_read, bool emulateDSi, bool has_debugger_host_support) {
 	if(do_read)
-		cartridge_read_header_data_total(emulateDSi);
+		cartridge_read_header_data_total(emulateDSi, has_debugger_host_support);
 	bool is_ready = is_read_header_right();
 	if(!is_ready)
 		return is_ready;
@@ -710,7 +716,7 @@ static void print_reboot_option_to_console(int* option_selected, bool is_manual)
 	PRINT_FUNCTION(reboot_options_strings[*option_selected]);
 }
 
-void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_data, bool can_save, bool is_3ds) {
+void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_data, bool can_save, bool is_3ds, bool has_debugger_host_support) {
 	swiWaitForVBlank();
 	consoleClear();
 	int ram_size = 4;
@@ -731,6 +737,8 @@ void print_data(uint16_t devunit_type, struct all_options_data_t* all_options_da
 		PRINT_FUNCTION (" - Dev\n");
 	else
 		PRINT_FUNCTION (" - Retail\n");
+	if(has_debugger_host_support)
+		PRINT_FUNCTION ("(Connected to PC host)\n");
 	PRINT_FUNCTION ("Please insert a DS cartridge.\n");
 	PRINT_FUNCTION ("X/Y/L/R: Update Information.\n");
 	PRINT_FUNCTION ("START: Try to launch the game.\n");
@@ -909,9 +917,9 @@ static void fix_data_reboot_val(int* value, bool is_3ds, bool allow_zero) {
 		*value = min;
 }
 
-static void input_processing(u32 curr_keys, struct all_options_data_t* all_options_data, bool has_sd_access, bool has_nand_access, bool is_3ds, std::string &base_title_nand_path) {
+static void input_processing(u32 curr_keys, struct all_options_data_t* all_options_data, bool has_sd_access, bool has_nand_access, bool is_3ds, bool has_debugger_host_support, std::string &base_title_nand_path) {
 	if((curr_keys & KEY_X) || (curr_keys & KEY_Y) || (curr_keys & KEY_L) || (curr_keys & KEY_R))
-		cartridge_read_header_data_total(all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read);
+		cartridge_read_header_data_total(all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read, has_debugger_host_support);
 
 	int old_emulate_dsi_cart_read = all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read;
 
@@ -1040,8 +1048,8 @@ static void input_processing(u32 curr_keys, struct all_options_data_t* all_optio
 
 	if(old_emulate_dsi_cart_read != all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read) {
 		// Needed, as it changes completely how it's read...
-		cart_reset();
-		cartridge_read_header_data_total(all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read);
+		cart_reset(has_debugger_host_support);
+		cartridge_read_header_data_total(all_options_data->all_saved_data.launch_engine_data.emulate_dsi_cart_read, has_debugger_host_support);
 	}
 }
 
@@ -1422,6 +1430,7 @@ int main(int argc, char **argv) {
 	bool booted_from_nand = false;
 	bool is_3ds = false;
 	bool is_on_debugger = false;
+	bool has_debugger_host_support = false;
 	uint32_t boot_type = CARDENGINE_BOOT_TYPE_NOT_SUPPORTED;
 	std::string base_title_nand_path = "";
 	if((argc > 0) && isDSiMode()) {
@@ -1471,6 +1480,7 @@ int main(int argc, char **argv) {
 	else {
 		devunit_type = isRAMDoubled() ? 1 : 0;
 		is_on_debugger = isRAMDoubled(); // The BIOS also checks with a SIO handshake... I was unable to trigger it after the first one post-reset
+		has_debugger_host_support = determine_isne_pc_host_support();
 	}
 
 	sysSetCardOwner(BUS_OWNER_ARM9);
@@ -1484,12 +1494,12 @@ int main(int argc, char **argv) {
 	// The reality is that there is no control over how the cartridge
 	// was previously read, so just reset...
 	if(isDSiMode())
-		cart_reset();
+		cart_reset(has_debugger_host_support);
 
-	cartridge_read_header_data_total(all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
+	cartridge_read_header_data_total(all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read, has_debugger_host_support);
 
 	if((!(curr_keys & KEY_B)) && (all_options_data.all_saved_data.autoboot || all_options_data.all_saved_data.boot_to_launcher_no_cart)) {
-		done = is_card_ready(false, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
+		done = is_card_ready(false, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read, has_debugger_host_support);
 		if((!done) && all_options_data.all_saved_data.boot_to_launcher_no_cart)
 			reboot_to_launcher(is_3ds, all_options_data.all_saved_data.boot_to_launcher_no_cart);
 		if(!all_options_data.all_saved_data.autoboot)
@@ -1508,7 +1518,7 @@ int main(int argc, char **argv) {
 		videoSetMode(MODE_0_2D);
 		consoleDemoInit();
 		populate_settings_options(is_3ds, is_on_debugger);
-		print_data(devunit_type, &all_options_data, has_sd_access || has_nand_access, is_3ds);
+		print_data(devunit_type, &all_options_data, has_sd_access || has_nand_access, is_3ds, has_debugger_host_support);
 	}
 	while(!done) {
 		const int repeatable_input_check = 12; // Wait for roughly 200 ms...
@@ -1524,16 +1534,16 @@ int main(int argc, char **argv) {
 			}
 		} while(!(curr_keys & ( KEY_X | KEY_Y | KEY_R | KEY_L | KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_A | KEY_START)));
 
-		input_processing(curr_keys, &all_options_data, has_sd_access, has_nand_access, is_3ds, base_title_nand_path);
-		print_data(devunit_type, &all_options_data, has_sd_access || has_nand_access, is_3ds);
+		input_processing(curr_keys, &all_options_data, has_sd_access, has_nand_access, is_3ds, has_debugger_host_support, base_title_nand_path);
+		print_data(devunit_type, &all_options_data, has_sd_access || has_nand_access, is_3ds, has_debugger_host_support);
 
 		if(curr_keys & KEY_START) {
-			done = is_card_ready(true, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read);
+			done = is_card_ready(true, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read, has_debugger_host_support);
 		}
 	}
 
 	setup_defaults(&all_options_data.all_saved_data.launch_engine_data, is_3ds, is_on_debugger);
-	runLaunchEngine(&all_options_data.all_saved_data.launch_engine_data, boot_type, ((argc > 0) && isDSiMode()) ? argv[0] : NULL, is_dsi_cartridge(), is_3ds, is_on_debugger);
+	runLaunchEngine(&all_options_data.all_saved_data.launch_engine_data, boot_type, ((argc > 0) && isDSiMode()) ? argv[0] : NULL, is_dsi_cartridge(), is_3ds, is_on_debugger, has_debugger_host_support);
 
 	return 0;
 }

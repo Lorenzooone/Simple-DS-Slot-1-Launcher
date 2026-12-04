@@ -49,7 +49,7 @@ struct launch_engine_data_t {
 	int emulate_dsi_cart_read;
 } PACKED ALIGNED(4);
 
-__attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* launch_engine_data, uint32_t boot_type, char* boot_path, bool is_dsi_cart, bool is_3ds, bool is_on_debugger);
+__attribute__((noreturn)) void runLaunchEngine(struct launch_engine_data_t* launch_engine_data, uint32_t boot_type, char* boot_path, bool is_dsi_cart, bool is_3ds, bool is_on_debugger, bool has_debugger_host_support);
 
 #ifdef __cplusplus
 }
