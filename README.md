@@ -21,6 +21,7 @@ Other options include:
 - "Go To Unlaunch", which launches the main Unlaunch menu. Needs Unlaunch installed.
 - "Go To HiyaCFW", which launches "sd:/hiya.dsi", if it exists. Needs Unlaunch installed.
 - "Go To Custom", which launches the path specified inside the text file at "sd:/\_nds/s1l1\_unlaunch\_custom\_reboot\_path.txt", if it exists. Needs Unlaunch installed.
+
 If Unlaunch is not installed, all options behave the same as "Go To Launcher".
 
 It is possible to try what each of these options does by using the "Press A: Reboot To XYZ" menu voice before saving the configuration.
