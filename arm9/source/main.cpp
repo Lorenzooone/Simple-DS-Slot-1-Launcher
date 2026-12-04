@@ -35,9 +35,9 @@
 #include "reset_to_loader.h"
 #include "isne_comms.h"
 
-#define VERSION_STR "1.4.1.7"
+#define VERSION_STR "1.5.0.0"
 
-#define SAVED_VERSION 0x01030000
+#define SAVED_VERSION 0x01040000
 
 #define NUM_MAX_OPTIONS_DISPLAYED 16
 //#define NUM_MAX_OPTIONS_DISPLAYED 12 // For testing
