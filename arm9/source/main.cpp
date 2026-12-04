@@ -35,7 +35,7 @@
 #include "reset_to_loader.h"
 #include "isne_comms.h"
 
-#define VERSION_STR "1.5.0.0"
+#define VERSION_STR "1.5.0.1"
 
 #define SAVED_VERSION 0x01040000
 
@@ -1408,6 +1408,17 @@ static void reboot_to_launcher(bool is_3ds, int boot_to_launcher_no_cart_kind) {
 		fifoGetValue32(FIFO_USER_02);
 }
 
+static bool find_argument(int argc, char **argv, const char* wanted_arg) {
+	if(argc <= 1)
+		return false;
+
+	for(int i = 1; i < argc; i++)
+		if(strcmp((const char*)argv[i], wanted_arg) == 0)
+			return true;
+
+	return false;
+}
+
 int main(int argc, char **argv) {
 	fifoSendValue32(FIFO_PM, PM_REQ_SLEEP_DISABLE);
 
@@ -1498,11 +1509,20 @@ int main(int argc, char **argv) {
 
 	cartridge_read_header_data_total(all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read, has_debugger_host_support);
 
-	if((!(curr_keys & KEY_B)) && (all_options_data.all_saved_data.autoboot || all_options_data.all_saved_data.boot_to_launcher_no_cart)) {
+	bool do_autoboot = all_options_data.all_saved_data.autoboot;
+	bool do_reboot = all_options_data.all_saved_data.boot_to_launcher_no_cart;
+
+	// For loaders that do not want to auto reboot instantly...
+	if(find_argument(argc, argv, "--no_autoboot"))
+		do_autoboot = false;
+	if(find_argument(argc, argv, "--no_auto_reboot"))
+		do_reboot = false;
+
+	if((!(curr_keys & KEY_B)) && (do_autoboot || do_reboot)) {
 		done = is_card_ready(false, all_options_data.all_saved_data.launch_engine_data.emulate_dsi_cart_read, has_debugger_host_support);
-		if((!done) && all_options_data.all_saved_data.boot_to_launcher_no_cart)
+		if((!done) && do_reboot)
 			reboot_to_launcher(is_3ds, all_options_data.all_saved_data.boot_to_launcher_no_cart);
-		if(!all_options_data.all_saved_data.autoboot)
+		if(!do_autoboot)
 			done = false;
 	}
 
