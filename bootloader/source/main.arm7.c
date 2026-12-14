@@ -69,6 +69,9 @@
 #include "reset_to_loader.h"
 #include "isne_comms.h"
 
+#include "twl_wifi_init.h"
+#include "ntr_wifi_init.h"
+
 // Internal libnds value for isDSiMode
 extern bool __dsimode;
 extern u32 _start;
@@ -933,7 +936,6 @@ void fixDSBrowser(void) {
 	//*(u32*)0x0238C950 = 0xC400000;
 }
 
-
 static void setMemoryAddress(const tNDSHeader* ndsHeader) {
 	struct cardengine_main_data_t* cardengine_data = (struct cardengine_main_data_t*)bootloader_data->cardEngineLocation;
 	uint8_t instantiated_restart_data[sizeof(restart_self_data)];
@@ -1182,13 +1184,17 @@ void arm7_main (void) {
 				bootloader_data->twlTouch ? DSiTouchscreenMode() : NDSTouchscreenMode();
 				*(u16*)0x4000500 = 0x807F;
 			}
+
+			initTWLWiFi();
+			if(!ROMsupportsDsiMode(ndsHeader))
+			    gpioSetWifiMode(GPIO_WIFI_MODE_NTR);
 		} else {
 			REG_SCFG_ROM = 0x703;
 
 			bootloader_data->twlTouch ? DSiTouchscreenMode() : NDSTouchscreenMode();
 			*(u16*)0x4000500 = 0x807F;
 
-			REG_GPIO_WIFI |= BIT(8);	// Old NDS-Wifi mode
+			initNTRWiFi();
 
 			if (!bootloader_data->sdAccess) {
 				REG_SCFG_CLK = 0x0180;

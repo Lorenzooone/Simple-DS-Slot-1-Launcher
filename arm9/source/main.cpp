@@ -35,7 +35,7 @@
 #include "reset_to_loader.h"
 #include "isne_comms.h"
 
-#define VERSION_STR "1.5.0.1"
+#define VERSION_STR "1.5.1.0"
 
 #define SAVED_VERSION 0x01040000
 
