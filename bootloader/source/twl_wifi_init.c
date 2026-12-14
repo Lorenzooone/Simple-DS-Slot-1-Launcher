@@ -1,6 +1,13 @@
 #include <nds.h>
 #include "twl_wifi_init.h"
 
+// Most of this code is extracted from parts of the BlocksDS version of DSWiFi.
+
+// DSWifi is licenced under the MIT open source license.
+// Copyright (C) 2015-2016, Daz Jones
+// Copyright (c) 2021 Max Thomas (ShinyQuagsire)
+// Copyright (c) 2023-2025 Antonio Niño Díaz
+
 #define WRITE_FOUT_1  0x72
 #define READ_FOUT_1   0x73
 #define WRITE_FOUT_2  0x74
