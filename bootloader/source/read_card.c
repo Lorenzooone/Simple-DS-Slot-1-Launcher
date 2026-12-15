@@ -36,6 +36,8 @@ typedef union
 	u32 key;
 } GameCode;
 
+//#define DO_CHIP_ID_READ_DATA // Doesn't improve compatibility, from my tests
+
 //#define DO_LOGO_CRC_CHECK // Doesn't work for the flashcarts that I want
 //#define DO_SECAREA_CRC_CHECK // Doesn't work for the flashcarts that I want
 //#define DO_SECAREA_ZEROED_CHECK // Doesn't work for the flashcarts that I want
@@ -216,6 +218,14 @@ void doChipIDRead(u32* chipID, bool* chip_read) {
 	while (REG_ROMCTRL & CARD_BUSY);
 	*chip_read = true;
 }
+
+#ifdef DO_CHIP_ID_READ_DATA
+static void doChipIDReadData() {
+	cardParamCommand(CARD_CMD_DATA_CHIPID, 0,
+		portFlags | CARD_CLK_SLOW | CARD_ACTIVATE | CARD_nRESET | CARD_BLK_SIZE(7),
+		NULL, 4 / sizeof(uint32_t));
+}
+#endif
 
 void switchToTwlBlowfish(sNDSHeaderExt* ndsHeader, int* cartridgeType, bool emulate_dsi, bool has_debugger_host_support, u32* chipID) {
 	if (twlBlowfish || (!ROMsupportsDsiMode(ndsHeader))) return;
@@ -756,10 +766,17 @@ static int finalCardSetup(sNDSHeaderExt* ndsHeader, GameCode* gameCode, bool emu
 
 	// Increases compatibility with certain flashcarts...
 	if(do_banner_read) {
+		#ifdef DO_CHIP_ID_READ_DATA
+		doChipIDReadData();
+		#endif
 		int ret = doBannerRead(ndsHeader, emulate_dsi, strict_error_checking);
 		if(ret != ERR_NONE)
 			return ret;
 	}
+
+	#ifdef DO_CHIP_ID_READ_DATA
+	doChipIDReadData();
+	#endif
 
 	return ERR_NONE;
 }
@@ -944,6 +961,10 @@ void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi, bool has_
 	if(size == 0)
 		return;
 
+	#ifdef DO_CHIP_ID_READ_DATA
+	doChipIDReadData();
+	#endif
+
 	// Make it sure it's properly aligned
 	cardReadBlock(src, dest, emulate_dsi, has_debugger_host_support, chipID);
 	size_t offset_read_size = ((src + 0x200) & (~0x1FF)) - src;
@@ -955,5 +976,9 @@ void cardReadDirect (u32 src, u8* dest, size_t size, bool emulate_dsi, bool has_
 
 	for(int i = 0; i < ((size + 0x200 - 1) / 0x200); i++)
 		cardReadBlock(src + (i * 0x200), dest + (i * 0x200), emulate_dsi, has_debugger_host_support, chipID);
+
+	#ifdef DO_CHIP_ID_READ_DATA
+	doChipIDReadData();
+	#endif
 }
 
