@@ -444,7 +444,7 @@ void __attribute__((target("arm"))) arm9_main (void) {
 			arm9_stateFlag = ARM9_READY;
 		}
 		if (arm9_stateFlag == ARM9_SETMBK) {
-			if(arm9_dsimode && dsiModeConfirmed && arm9_isSdk5 && ndsHeader->unitCode > 0)
+			if(arm9_dsimode && dsiModeConfirmed && arm9_isSdk5 && (ndsHeader->unitCode > 0))
 				initMBKARM9_dsiMode();
 			arm9_stateFlag = ARM9_READY;
 		}
@@ -483,7 +483,7 @@ void __attribute__((target("arm"))) arm9_main (void) {
 		arm9_flush_cache();
 	}
 
-	if(arm9_dsimode && dsiModeConfirmed && arm9_isSdk5 && ndsHeader->unitCode > 0)
+	if(arm9_dsimode && dsiModeConfirmed && arm9_isSdk5 && (ndsHeader->unitCode > 0))
 		WRAM_CR = *(u8*)0x02FFE1AF;
 
 	arm9_stateFlag = ARM9_READY;

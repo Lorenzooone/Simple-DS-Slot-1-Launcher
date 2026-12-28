@@ -12,6 +12,8 @@
 #define CARTRIDGETYPE_EMULATED 1
 #define CARTRIDGETYPE_RETAIL 0
 
+#define BOOTLOADER_DEFAULT_VALUE_PASSED ((uint32_t) -1)
+
 //#define DO_BOOTLOADER_DEBUG_PRINTS
 
 struct bootloader_main_data_t {

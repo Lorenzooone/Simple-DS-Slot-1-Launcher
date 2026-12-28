@@ -35,7 +35,7 @@
 #include "reset_to_loader.h"
 #include "isne_comms.h"
 
-#define VERSION_STR "1.5.1.0"
+#define VERSION_STR "1.5.2.0"
 
 #define SAVED_VERSION 0x01040000
 
@@ -43,11 +43,11 @@
 //#define NUM_MAX_OPTIONS_DISPLAYED 12 // For testing
 
 #define DEFAULT_SCFGUNLOCK_DSI 1
-#define DEFAULT_SDACCESS_DSI 1
+#define DEFAULT_SDACCESS_DSI DEFAULT_VALUE_GENERIC
 #define DEFAULT_TWLMODE_DSI 1
 #define DEFAULT_TWLCLK_DSI 1
 #define DEFAULT_TWLVRAM_DSI 1
-#define DEFAULT_TWLTOUCH_DSI 1
+#define DEFAULT_TWLTOUCH_DSI DEFAULT_VALUE_GENERIC
 #define DEFAULT_SOUNDFREQ_DSI 0
 
 #define DEFAULT_SCFGUNLOCK_DS 0
@@ -500,7 +500,7 @@ static bool is_dsi_cartridge() {
 	return ndsHeader.ndshdr.unitCode > 0;
 }
 
-static void set_default_val(int* value, uint8_t default_ds, uint8_t default_dsi) {
+static void set_default_val(int* value, uint32_t default_ds, uint32_t default_dsi) {
 	if((*value) == DEFAULT_VALUE_GENERIC)
 		*value = is_dsi_cartridge() ? default_dsi : default_ds;
 }

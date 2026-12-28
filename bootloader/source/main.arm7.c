@@ -321,7 +321,7 @@ static void my_readUserSettings(tNDSHeader* ndsHeader) {
 
 	tonccpy(personalData, currentSettings, sizeof(PERSONAL_DATA));
 
-	if (useTwlCfg && (bootloader_data->language == 0xFF || bootloader_data->language == -1)) {
+	if (useTwlCfg && ((bootloader_data->language == 0xFF) || (bootloader_data->language == BOOTLOADER_DEFAULT_VALUE_PASSED))) {
 		bootloader_data->language = twlCfgLang;
 	}
 
@@ -948,7 +948,8 @@ static void setMemoryAddress(const tNDSHeader* ndsHeader) {
 	}
 
 	if (ROMsupportsDsiMode(ndsHeader)) {
-		//	u8* deviceListAddr = (u8*)((u8*)0x02FFE1D4);
+		tDSiHeader* dsiHeader = (tDSiHeader*)(isSdk5(moduleParams) ? DSI_HEADER_SDK5 : DSI_HEADER); // __DSiHeader
+		//	u8* deviceListAddr = (u8*)dsiHeader->arm7ideviceList;
 		//	tonccpy(deviceListAddr, deviceList_bin, deviceList_bin_len);
 
 		//	const char *ndsPath = "nand:/dsiware.nds";
@@ -998,13 +999,13 @@ static void setMemoryAddress(const tNDSHeader* ndsHeader) {
 		if(((cardengine_data->boot_type == CARDENGINE_BOOT_TYPE_SD) || (cardengine_data->boot_type == CARDENGINE_BOOT_TYPE_DSIWARE)) && (
 		(memcmp(ndsHeader->gameCode, "VPY", 3) == 0)) // Pokémon Conquest
 		)
-			tonccpy((u8*)0x02FFE230, instantiated_restart_data + 16, sizeof(bootloader_data->selfTitleId));
+			tonccpy((u8*)&dsiHeader->tid_low, instantiated_restart_data + 16, sizeof(bootloader_data->selfTitleId));
 
 		// Fix hard reset being bugged in general
 		*(u8*)(0x02FFD800) = 1;
 		*(u8*)(0x02FFD830) = 1;
 		*(u8*)(0x02FFD840) = 1;
-		tonccpy((u8*)0x02FFD850, (u8*)0x02FFE230, 8);
+		tonccpy((u8*)0x02FFD850, (u8*)&dsiHeader->tid_low, 8);
 	}
 
 	if(isDSiMode()) {
@@ -1180,29 +1181,40 @@ void arm7_main (void) {
 		if (dsiModeConfirmed) {
 			*(u32*)0x3FFFFC8 = 0x7884;	// Fix sound pitch table for DSi mode (works with SDK5 binaries)
 
-			if ((!ROMsupportsDsiMode(ndsHeader)) || (ROMsupportsDsiMode(ndsHeader) && !(*(u8*)0x02FFE1BF & BIT(0)))) {
-				bootloader_data->twlTouch ? DSiTouchscreenMode() : NDSTouchscreenMode();
-				*(u16*)0x4000500 = 0x807F;
+			// Properly setup twlTouch
+			if(bootloader_data->twlTouch == BOOTLOADER_DEFAULT_VALUE_PASSED) {
+				if(ROMsupportsDsiMode(ndsHeader) && (dsiHeaderTemp->appflags & BIT(0)))
+					bootloader_data->twlTouch = 1;
+				else
+					bootloader_data->twlTouch = 0;
 			}
 
+			bootloader_data->twlTouch ? DSiTouchscreenMode() : NDSTouchscreenMode();
+			*(u16*)0x4000500 = 0x807F;
+
 			initTWLWiFi();
-			if(!ROMsupportsDsiMode(ndsHeader))
-			    gpioSetWifiMode(GPIO_WIFI_MODE_NTR);
+			//if(!ROMsupportsDsiMode(ndsHeader))
+			gpioSetWifiMode(GPIO_WIFI_MODE_NTR);
 		} else {
 			REG_SCFG_ROM = 0x703;
+
+			if(bootloader_data->twlTouch == BOOTLOADER_DEFAULT_VALUE_PASSED)
+				bootloader_data->twlTouch = 0;
 
 			bootloader_data->twlTouch ? DSiTouchscreenMode() : NDSTouchscreenMode();
 			*(u16*)0x4000500 = 0x807F;
 
 			initNTRWiFi();
 
-			if (!bootloader_data->sdAccess) {
+			if(bootloader_data->sdAccess == BOOTLOADER_DEFAULT_VALUE_PASSED)
+				bootloader_data->sdAccess = 0;
+
+			if(!bootloader_data->sdAccess) {
 				REG_SCFG_CLK = 0x0180;
 				REG_SCFG_EXT = 0x93FBFB06;
 			}
-			else {
+			else
 				REG_SCFG_CLK = 0x0181;
-			}
 			
 			toncset((uint8_t*)0x0380FFC0, 0, 0x10);
 		}
@@ -1301,6 +1313,38 @@ void arm7_main (void) {
 		while (arm9_stateFlag != ARM9_READY);
 
 		REG_MBK9 = (*(u32*)0x02FFE1AC) & 0x00FFFFFF;
+	}
+
+	if(ROMsupportsDsiMode(ndsHeader) && dsiModeConfirmed) {
+		// ARM7 new DMA, new sound DMA, new sound, extended sound DMA,
+		// access to SD/MMC registers and access to SCFG/MBK registers
+		const uint32_t mask_arm7_scfg_header = 0x80040407;
+		uint32_t asked_changes = dsiHeaderTemp->scfg_ext_mask & mask_arm7_scfg_header;
+		// Ignore the "access to SCFG/MBK registers" part and force it to 1.
+		// Did it here to clearly signal it's on purpose
+		asked_changes |= 0x80000000;
+
+		// Handle SD access, using override
+		if(bootloader_data->sdAccess == 0)
+			asked_changes &= ~BIT(18);
+		else if (bootloader_data->sdAccess == 1)
+			asked_changes |= BIT(18);
+		
+		// Handle SD clock, if disabled
+		if(!(asked_changes & BIT(18)))
+			REG_SCFG_CLK = REG_SCFG_CLK & 0xFFFFFFFE;
+
+		// Change SCFG_EXT like the title asks us to
+		REG_SCFG_EXT = (REG_SCFG_EXT & (~mask_arm7_scfg_header)) | asked_changes;
+	}
+	else if(isDSiMode()) {
+		// Technically keeps on extended arm7 interrupts...
+		// Maybe could be removed...
+		// I2C kept for cardengine and stuff...
+		uint32_t ntr_scfg_ext = 0x93E0FB00;
+		if(bootloader_data->sdAccess)
+			ntr_scfg_ext |= BIT(18);
+		REG_SCFG_EXT = ntr_scfg_ext;
 	}
 
 	if(!bootloader_data->scfgUnlock && (!dsiModeConfirmed) && isDSiMode()) {
