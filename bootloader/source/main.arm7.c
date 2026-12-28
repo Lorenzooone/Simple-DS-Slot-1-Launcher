@@ -1337,11 +1337,12 @@ void arm7_main (void) {
 		// Change SCFG_EXT like the title asks us to
 		REG_SCFG_EXT = (REG_SCFG_EXT & (~mask_arm7_scfg_header)) | asked_changes;
 	}
-	else if(isDSiMode()) {
+	else if(isDSiMode() && (!dsiModeConfirmed)) {
 		// Technically keeps on extended arm7 interrupts...
 		// Maybe could be removed...
 		// I2C kept for cardengine and stuff...
-		uint32_t ntr_scfg_ext = 0x93E0FB00;
+		// SPI disabled due to save shenanigans with slower chips...
+		uint32_t ntr_scfg_ext = 0x93E0F900;
 		if(bootloader_data->sdAccess)
 			ntr_scfg_ext |= BIT(18);
 		REG_SCFG_EXT = ntr_scfg_ext;
