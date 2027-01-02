@@ -38,6 +38,14 @@
 // Is it actually needed?
 #define WIFI_NDMA_CHAN 3
 
+#ifndef REG_NDMA_CR
+#define REG_NDMA_CR(n) (*(vuint32 *)(0x0400411C + ((n) * 0x1C)))
+#endif
+
+#ifndef REG_NDMA_GCR
+#define REG_NDMA_GCR (*(vuint32 *)0x04004100)
+#endif
+
 static inline u16 wifi_sdio_read16(u32 reg)
 {
     return *(vu16*)(REG_SDIO_BASE + reg);
